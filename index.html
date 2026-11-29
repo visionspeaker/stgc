@@ -163,11 +163,11 @@ canvas{max-height:280px}
 /* ── 첨부 사진 크게 보기 (2026-10-25) ── */
 .phzoom{cursor:zoom-in}
 /* 공지 팝업 — 기부금 영수증 사전 신청 (2026-10-30 ~ 12-23) */
-#ntPop{position:fixed;inset:0;z-index:9800;background:rgba(15,23,35,.55);display:flex;align-items:center;justify-content:center;padding:14px}
-#ntPop .nbox{position:relative;background:#fff;border-radius:16px;width:100%;max-width:440px;max-height:100%;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 12px 40px rgba(0,0,0,.3)}
+#ntPop{position:fixed;inset:0;z-index:9800;background:rgba(15,23,35,.55);display:flex;align-items:center;justify-content:center;padding:14px;touch-action:pan-y}
+#ntPop .nbox{position:relative;background:#fff;border-radius:16px;width:100%;max-width:440px;height:100%;max-height:100%;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 12px 40px rgba(0,0,0,.3);touch-action:pan-y}
 #ntPop .nx{position:absolute;right:8px;top:8px;width:34px;height:34px;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;border:0;font-size:16px;cursor:pointer;z-index:2}
-#ntPop .nimg{overflow:auto;flex:1;min-height:0;-webkit-overflow-scrolling:touch}
-#ntPop .nimg img{width:100%;display:block;cursor:zoom-in}
+#ntPop .nimg{overflow:hidden;flex:1 1 0;min-height:0;display:flex;align-items:center;justify-content:center;touch-action:pan-y}
+#ntPop .nimg img{width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;object-position:center;display:block;cursor:zoom-in;touch-action:pan-y}
 #ntPop .nhow{padding:10px 14px;border-top:1px solid var(--line);font-size:13.5px;line-height:1.6;background:#f2faf7}
 #ntPop .nhow b{color:#1f7a6d}
 #ntPop .nhow span{display:inline-block;background:#fff;border:1px solid #bfe3cd;border-radius:7px;padding:0 6px;margin:1px 0;font-weight:700}
@@ -222,8 +222,8 @@ html,body{overscroll-behavior-y:contain}
 .tcrow .cb a{width:30px;height:30px;border-radius:9px;display:flex;align-items:center;justify-content:center;border:1px solid var(--line);text-decoration:none}
 .tcrow .cb a svg{width:15px;height:15px}
 .tcrow .cb a.tel{background:#e9f6ee;border-color:#bfe3cd;color:#2f6b4c}.tcrow .cb a.sms{background:#e8f1fb;border-color:#bcd6f0;color:#2e74b5}
-#phView{position:fixed;inset:0;z-index:10050;background:rgba(0,0,0,.92);display:none;align-items:center;justify-content:center;padding:56px 10px 20px}
-#phView img{max-width:100%;max-height:100%;object-fit:contain;border-radius:6px;touch-action:pinch-zoom}
+#phView{position:fixed;inset:0;z-index:10050;background:rgba(0,0,0,.92);display:none;align-items:center;justify-content:center;padding:56px 10px 20px;touch-action:pan-y}
+#phView img{max-width:100%;max-height:100%;object-fit:contain;border-radius:6px;touch-action:pan-y}
 #phView .phx{position:fixed;top:max(14px,env(safe-area-inset-top));right:14px;width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.18);color:#fff;font-size:20px;font-weight:800;cursor:pointer;font-family:inherit}
 body.phopen{overflow:hidden}
 /* ── 장소 사용 현황 사이니지 (2026-10-16) ── */
@@ -2862,18 +2862,80 @@ let attachedPhoto=null;
 function onPhotoPick(input){ const f=input.files&&input.files[0]; if(!f) return; const rd=new FileReader(); rd.onload=e=>compressImage(e.target.result,640,0.5,url=>{ attachedPhoto=url; document.getElementById('photoThumb').src=url; document.getElementById('photoEmpty').style.display='none'; document.getElementById('photoFilled').style.display='block'; }); rd.readAsDataURL(f); }
 /* ── 첨부 사진 크게 보기 (2026-10-25) ──
  *  예전에는 사진 자료(data: 주소)를 새 창으로 열었는데, 아이폰·안드로이드가 이를 막아
- *  빈 창 → 하얀 화면으로 먹통이 됐다. 이제 앱 화면 위에 띄운다 (두 손가락 확대 가능). */
+ *  빈 창 → 하얀 화면으로 먹통이 됐다. 이제 앱 화면 위에 띄운다.
+ *  ★ 2026-11-29 ★ 팝업·사진보기에서 페이지 전체 확대를 막고, 닫을 때 배율을 되돌린다. 주보 확대는 그대로. */
+const VP_FALLBACK='width=device-width, initial-scale=1';
+let vpSaved='', vpLocked=0, ovHist=0, ovQuiet=false;
+function vpEl(){ return document.querySelector('meta[name="viewport"]'); }
+function ovGuard(el){
+  if(!el || el._ovGuard) return;
+  el._ovGuard=1;
+  const stop=function(e){ if(e.cancelable && e.touches && e.touches.length>=2) e.preventDefault(); };
+  el.addEventListener('touchstart', stop, {passive:false});
+  el.addEventListener('touchmove', stop, {passive:false});
+  ['gesturestart','gesturechange','gestureend'].forEach(function(ev){
+    el.addEventListener(ev, function(e){ e.preventDefault(); }, {passive:false});
+  });
+}
+function vpLock(){
+  const m=vpEl(); if(!m) return;
+  if(!vpLocked) vpSaved=m.getAttribute('content')||VP_FALLBACK;
+  vpLocked++;
+  try{ m.setAttribute('content','width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no'); }catch(e){}
+}
+function vpUnlock(){
+  if(vpLocked>0) vpLocked--;
+  if(vpLocked>0) return;
+  vpReset(true);
+}
+function vpReset(unlocking){
+  try{
+    const m=vpEl(); if(!m) return;
+    const orig=vpSaved||m.getAttribute('content')||VP_FALLBACK;
+    const sc=(window.visualViewport&&window.visualViewport.scale)||1;
+    if(sc>1.01){
+      m.setAttribute('content','width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no');
+      setTimeout(function(){ try{ if(!vpLocked) m.setAttribute('content', orig); }catch(e){} }, 120);
+    } else if(unlocking || m.getAttribute('content')!==orig){
+      try{ m.setAttribute('content', orig); }catch(e){}
+    }
+    if(!vpLocked) vpSaved='';
+  }catch(e){}
+}
+function ovOpen(el){ ovGuard(el); vpLock(); ovPush(); }
+function ovVisible(){
+  if(document.getElementById('ntPop')) return true;
+  const v=document.getElementById('phView');
+  return !!(v && v.style.display && v.style.display!=='none');
+}
+function ovPush(){ try{ history.pushState({sgcOv:1},''); ovHist++; }catch(e){} }
+function ovClosedByButton(){
+  if(ovHist<=0) return;
+  ovHist--; ovQuiet=true;
+  try{ history.back(); }catch(e){ ovQuiet=false; }
+}
+function phIsOpen(){ const v=document.getElementById('phView'); return !!(v && v.style.display && v.style.display!=='none'); }
 function phView(src){
   if(!src) return;
   let v=document.getElementById('phView');
+  const was=phIsOpen();
   if(!v){ v=document.createElement('div'); v.id='phView';
     v.innerHTML='<button type="button" class="phx" aria-label="닫기" onclick="phClose()">✕</button><img alt="첨부 사진"/>';
     v.addEventListener('click',function(e){ if(e.target===v) phClose(); });
     document.body.appendChild(v); }
   v.querySelector('img').src=src;
   v.style.display='flex'; document.body.classList.add('phopen');
+  if(!was) ovOpen(v);
 }
-function phClose(){ const v=document.getElementById('phView'); if(v){ v.style.display='none'; v.querySelector('img').removeAttribute('src'); } document.body.classList.remove('phopen'); }
+function phClose(fromPop){
+  const open=phIsOpen();
+  const v=document.getElementById('phView');
+  if(v){ v.style.display='none'; v.querySelector('img').removeAttribute('src'); }
+  document.body.classList.remove('phopen');
+  if(!open) return;
+  vpUnlock();
+  if(!fromPop) ovClosedByButton();
+}
 document.addEventListener('keydown',function(e){ if(e.key==='Escape') phClose(); });
 async function loadPhoto(id){ const box=document.getElementById('ph_'+id); if(!box) return; box.innerHTML='<span class="mini">불러오는 중…</span>'; try{ const r=await fetch(withTok(API+'?action=photo&id='+encodeURIComponent(id))); const d=await r.json(); if(d&&d.photo){ box.innerHTML='<img src="'+d.photo+'" alt="첨부 사진" class="phzoom" onclick="phView(this.src)"/>'; } else { box.innerHTML='<span class="mini">사진을 불러오지 못했습니다.</span>'; } }catch(e){ box.innerHTML='<span class="mini">사진 로드 오류</span>'; } }
 function compressImage(dataUrl,maxDim,q,cb){ const img=new Image(); img.onload=()=>{ let w=img.width,h=img.height; if(w>maxDim||h>maxDim){ if(w>=h){h=Math.round(h*maxDim/w);w=maxDim;}else{w=Math.round(w*maxDim/h);h=maxDim;} } const c=document.createElement('canvas'); c.width=w;c.height=h; c.getContext('2d').drawImage(img,0,0,w,h); try{ cb(c.toDataURL('image/jpeg',q)); }catch(e){ cb(dataUrl); } }; img.onerror=()=>cb(dataUrl); img.src=dataUrl; }
@@ -3207,6 +3269,10 @@ let appHist=false;
 function pushAppHist(){ if(appHist) return; try{ history.pushState({app:1},''); appHist=true; }catch(e){} }
 function clearAppHist(){ appHist=false; }
 window.addEventListener('popstate',function(){
+  if(ovQuiet){ ovQuiet=false; return; }
+  /*  사진 보기·기부금 팝업이 열려 있으면 그것부터 닫는다 (홈에서도). 주보 확대와는 무관. */
+  if(phIsOpen()){ if(ovHist>0) ovHist--; phClose(true); return; }
+  if(document.getElementById('ntPop')){ if(ovHist>0) ovHist--; ntClose(true); return; }
   /*  릴리스노트가 열려 있으면 그것부터 닫는다 —
       홈 화면에서도 열리므로 아래 「앱 안에서만」 검사보다 «먼저» 본다. (2026-09-29) */
   if(rnoteOpen()){ closeRnote(); return; }
@@ -9681,11 +9747,16 @@ function ntShow(){
     +'<label class="nnv"><input type="checkbox" id="ntNever"/> 다시 보지 않기</label></div>';
   m.addEventListener('click',function(e){ if(e.target===m) ntClose(); });
   document.body.appendChild(m);
+  ovOpen(m);
 }
-function ntClose(){
+function ntClose(fromPop){
+  const m=document.getElementById('ntPop');
+  if(!m) return;
   const nv=document.getElementById('ntNever');
   if(nv && nv.checked){ try{ localStorage.setItem(NT_KEY,'1'); }catch(e){} }
-  const m=document.getElementById('ntPop'); if(m) m.remove();
+  m.remove();
+  vpUnlock();   /* 사진 보기가 남아 있으면 잠금만 하나 줄고, 없으면 배율을 되돌린다 */
+  if(!fromPop) ovClosedByButton();
   wsCheck();
 }
 /*  ★ 2026-11-09 ★ 잠겨 있던 주일 보고의 월삭 수정 안내 — 칸이 잠겨 있던 때 이미 제출한 구역의 구역장·장로에게만.

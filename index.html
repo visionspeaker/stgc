@@ -175,7 +175,7 @@ canvas{max-height:280px}
 #ntPop .ngo{flex:1;background:#1f7a6d;color:#fff;border:0;border-radius:10px;padding:11px;font-weight:800;font-size:14px;cursor:pointer}
 #ntPop .ncl{background:#eef1f5;border:0;border-radius:10px;padding:11px 16px;font-weight:700;cursor:pointer}
 #ntPop .nnv{display:flex;align-items:center;gap:6px;padding:4px 14px 12px;font-size:13px;color:var(--muted)}
-/* 2027 교회학교 교사 지원 (2026-11-20) */
+/* 2027 주일학교 교사 지원 (2026-11-20) */
 #tcBand{margin:4px 16px 14px}
 /* 성탄전야제 참가 신청 (2026-11-29, 12/11까지) — 교사 지원 띠 바로 아래 */
 #xeBand{margin:0 16px 14px}
@@ -1900,7 +1900,7 @@ font-size:12.5px;color:#8a5a12;line-height:1.8;margin-top:13px}
   <div id="mbCard"></div>
 </section>
 
-<!-- 2027 교회학교 교사 지원 (로그인 없이 누구나 · 기간 한정 · 2026-11-20) -->
+<!-- 2027 주일학교 교사 지원 (로그인 없이 누구나 · 기간 한정 · 2026-11-20) -->
 <section id="teach" class="view">
   <div id="tcWrap"></div>
 </section>
@@ -5623,7 +5623,7 @@ let prDue='';        /* 신청자가 고른 종료일. 빈 값 = 기한 없음 (
 const PRINFO_KEY='sgc_prayer_cfg_v1';
 function goPrayer(){ openApp('prayer'); }
 
-/* ══════════ 2027 교회학교 교사 지원 (2026-11-20) ══════════
+/* ══════════ 2027 주일학교 교사 지원 (2026-11-20) ══════════
  *  · 신청: 로그인 없이 · 필수 4가지(이름·연락처·부서·경험) + 하고 싶은 말(선택)
  *  · 기간·열림 여부는 서버가 알려 준다(all 의 teach) — 앱에는 신청 기간을 박지 않는다
  *  · 홈 맨 위 안내 띠는 신청 기간에만 · 목록은 교역자 대시보드에서만(서버 teachList 가 교역자에게만 준다) */
@@ -5654,7 +5654,7 @@ function tcBandPaint(){
   const b=document.getElementById('tcBand'); if(!b) return;
   if(signQ() || !TEACH || !TEACH.open){ b.innerHTML=''; return; }
   b.innerHTML='<div class="tcband" role="button" tabindex="0" onclick="goTeach()"><span class="ic">'+TC_ICON+'</span>'
-    +'<span><b>2027 교회학교 교사 지원</b><small>'+esc(tcMdw(TEACH.to))+'까지 · 눌러서 신청</small></span><span class="ar">›</span></div>';
+    +'<span><b>2027 주일학교 교사 지원</b><small>'+esc(tcMdw(TEACH.to))+'까지 · 눌러서 신청</small></span><span class="ar">›</span></div>';
 }
 /*  ★ 2026-11-29 ★ 성탄전야제 참가 신청 — 홈 교사 지원 띠 바로 아래. 12/11(KST)이 지나면 안 뜸. 사이니지 제외.
  *  누르면 스모어 신청서(https://smore.im/form/l5g7idpVRm)를 새 창으로 연다. */
@@ -5687,19 +5687,19 @@ function renderTeach(keep){
     return;
   }
   if(TEACH && !TEACH.open){
-    box.innerHTML='<div class="card tcform"><h2>2027 교회학교 교사 지원</h2>'
+    box.innerHTML='<div class="card tcform"><h2>2027 주일학교 교사 지원</h2>'
       +'<div class="sub">지금은 신청 기간이 아닙니다.'+(TEACH.from&&TEACH.to?'<br>신청 기간 · '+esc(tcMd(TEACH.from))+' ~ '+esc(tcMd(TEACH.to)):'')+'</div></div>';
     return;
   }
   const adm=!!(current&&current.role==='admin');
   const chips=(k,list)=>'<div class="tcchips">'+list.map(v=>'<button type="button" class="'+(TC[k]===v?'on':'')+'" onclick="tcPick(\''+k+'\',\''+v+'\')">'+v+'</button>').join('')+'</div>';
-  box.innerHTML='<div class="card tcform"><h2>2027 교회학교 교사 지원</h2>'
+  box.innerHTML='<div class="card tcform"><h2>2027 주일학교 교사 지원</h2>'
     +'<div class="sub">다음 세대를 함께 세워 갈 선생님을 모십니다. 신청해 주시면 담당 교역자가 연락드립니다.'
     +(TEACH&&TEACH.from&&TEACH.to?'<br>신청 기간 · '+esc(tcMdw(TEACH.from))+' ~ '+esc(tcMdw(TEACH.to)):'')+'</div>'
     +'<div class="lb">이름 <span class="req">*</span></div><input class="f-in" id="tcName" maxlength="20" value="'+esc(keep.n||'')+'"/>'
     +'<div class="lb">연락처 <span class="req">*</span></div><input class="f-in" id="tcPhone" type="tel" inputmode="numeric" maxlength="13" placeholder="숫자만 입력" value="'+esc(keep.p||'')+'"/>'
     +'<div class="lb">지원 희망 부서 <span class="req">*</span></div>'+chips('dept',TC_DEPTS)
-    +'<div class="lb">교회학교 교사 경험 <span class="req">*</span></div>'+chips('exp',['있음','없음'])
+    +'<div class="lb">주일학교 교사 경험 <span class="req">*</span></div>'+chips('exp',['있음','없음'])
     +(TC.more||keep.m
       ? '<div class="lb">하고 싶은 말 <small>(선택)</small></div><textarea class="f-in" id="tcMsg" maxlength="300">'+esc(keep.m||'')+'</textarea>'
       : '<button type="button" class="tcmore" onclick="tcToggle(\'more\')">＋ 하고 싶은 말 남기기 (선택)</button>')
@@ -5717,7 +5717,7 @@ async function submitTeach(){
   if(!name){ alert('이름을 입력해 주세요.'); return; }
   if(phone.length<9||phone.length>11){ alert('연락처를 정확히 입력해 주세요.'); return; }
   if(!TC.dept){ alert('지원 희망 부서를 골라 주세요.'); return; }
-  if(!TC.exp){ alert('교회학교 교사 경험을 골라 주세요.'); return; }
+  if(!TC.exp){ alert('주일학교 교사 경험을 골라 주세요.'); return; }
   const keep={n:tcVal('tcName'),p:tcVal('tcPhone'),m:tcVal('tcMsg'),x:proxy};
   TC.busy=true; renderTeach(keep);
   let d=null;

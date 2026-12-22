@@ -1747,7 +1747,7 @@ font-size:12.5px;color:#8a5a12;line-height:1.8;margin-top:13px}
   <div id="homeAdmin"></div>
   <div class="visitor">👥 방문자 · Today <b id="visToday">·</b> · Total <b id="visTotal">·</b>
     <div id="a2hsLink" style="display:none;margin-top:10px"><button class="a2more" onclick="a2hsOpen()">📱 홈 화면에 추가하는 방법</button></div>
-    <div class="cright" style="margin-top:8px">© 2026 songtanglorychurch. All rights reserved.<br>무단 복제·배포 금지</div>
+    <div class="cright" style="margin-top:8px">© <span class="cyr">2026</span> songtanglorychurch. All rights reserved.<br>무단 복제·배포 금지</div>
   </div>
 </div>
 
@@ -2184,7 +2184,7 @@ font-size:12.5px;color:#8a5a12;line-height:1.8;margin-top:13px}
   <div id="statCard"></div>
 </section>
 
-<div class="footer">송탄영광교회 영광 커넥트<br><span class="cright">© 2026 songtanglorychurch. All rights reserved. · 무단 복제·배포 금지</span></div>
+<div class="footer">송탄영광교회 영광 커넥트<br><span class="cright">© <span class="cyr">2026</span> songtanglorychurch. All rights reserved. · 무단 복제·배포 금지</span></div>
 </main>
 <button class="fabback" onclick="goBack()" aria-label="뒤로 가기"><span class="bkc">‹</span><span class="bkt">홈</span></button>
 </div>
@@ -9649,7 +9649,7 @@ function openRnote(){
            }).join('')
           +'</div>';
       }).join('') : '<div class="rncard"><h3>아직 적힌 것이 없습니다.</h3></div>')
-    + '<div class="rnfoot">송탄영광교회 · 영광 커넥트<br>© 2026 songtanglorychurch</div>';
+    + '<div class="rnfoot">송탄영광교회 · 영광 커넥트<br>© '+copyYears()+' songtanglorychurch</div>';
   bd.scrollTop=0;
   box.style.display='flex';
   /* 뒤로가기(휴대폰 ←)로도 닫히게 */
@@ -9661,10 +9661,14 @@ function closeRnote(){
 }
 function rnoteOpen(){ const b=document.getElementById('rnote'); return !!b && b.style.display==='flex'; }
 
+/* 저작권 연도: 처음 공개한 2026은 그대로 두고, 해가 바뀌면 2026–2027 처럼 이어 적는다 */
+function copyYears(){ const y=new Date().getFullYear(); return y>2026 ? '2026–'+y : '2026'; }
+try{ document.querySelectorAll('.cyr').forEach(function(e){ e.textContent=copyYears(); }); }catch(e){}
+
 /* 저작권 고지 (개발자 콘솔) */
 try{
   console.log('%c영광 커넥트 (Glory Connect)','font-size:20px;font-weight:bold;color:#2fa58f');
-  console.log('%c© 2026 songtanglorychurch. All rights reserved.','font-size:13px;font-weight:bold;color:#26313f');
+  console.log('%c© '+copyYears()+' songtanglorychurch. All rights reserved.','font-size:13px;font-weight:bold;color:#26313f');
   console.log('%c⚠ 무단 복제·배포 금지\n본 시스템의 소스코드·화면 구성·데이터 구조에 대한 지적재산권은 songtanglorychurch(송탄영광교회)에 귀속됩니다.\n저작권자의 사전 서면 동의 없는 복제·배포·2차적저작물 작성·상업적 이용을 금하며,\n무단 이용 시 저작권법에 따른 민·형사상 책임을 물을 수 있습니다.','font-size:12px;color:#dc2626;line-height:1.7');
 }catch(e){}
 seedDemo(false);

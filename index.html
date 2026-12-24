@@ -671,6 +671,8 @@ background:#f7f9fc;border-radius:9px;padding:9px 11px}
 /* 숫자 폭을 고정한다 — 세는 동안 1·8 처럼 폭이 다른 숫자가 지나가며
    글자가 좌우로 흔들리는 것을 막는다 (2026-09-23) */
 .visitor b{color:var(--ink);font-variant-numeric:tabular-nums}
+.yrseg{display:inline-flex;gap:6px}.yrseg button{font:inherit;font-size:13px;font-weight:700;padding:7px 12px;border:1px solid #cfd8e3;border-radius:9px;background:#fff;color:#475467;cursor:pointer}
+.yrseg button.on{background:#1f7a69;border-color:#1f7a69;color:#fff}.yrseg button:disabled{opacity:.45;cursor:default}.yrseg:empty{display:none}
 .cright{font-size:10.5px;color:#9aa4b2;line-height:1.6;letter-spacing:-.1px}
 /* ── 홈 화면에 추가 도우미 ── */
 #a2hs{position:fixed;left:0;right:0;bottom:0;z-index:60;background:#fff;border-top:2px solid var(--teal);
@@ -2093,6 +2095,7 @@ font-size:12.5px;color:#8a5a12;line-height:1.8;margin-top:13px}
       <select id="weekSel" onchange="renderDash()"></select>
       <button class="wkarrow" id="wkNext" onclick="moveWeek(1)" title="다음 주일" aria-label="다음 주일">›</button>
     </div>
+    <span class="yrseg" id="yrSeg"></span>
     <button class="btn sec sm" id="dashRefBtn" onclick="dashRefresh(this)">↻ 새로고침</button>
   </div>
 
@@ -2325,9 +2328,18 @@ let MEMBER_IDS = {};          /* 이름 -> 고유번호(M001) */
 let NAME_ALIAS = {};          /* 예전 표기 -> 지금 표기 */
 let MEMBER_ROLE = {};         /* 이름 -> 직책(구역장·권찰 등) */
 const ROSTER_KEY='sgc_roster_v1';
+/*  ★ 2026-12-24 ★ 해가 바뀌면 구역 번호를 다른 분들이 다시 쓴다(작년 13구역 ≠ 올해 13구역).
+ *  서버가 새 편성 시작일(cut)보다 앞선 기록의 구역을 「26년 13구역」으로 보내 준다.
+ *  PAST = {cut, tag, names, districts, leaders} · 새 편성 전이거나 옛 서버면 null → 모든 것이 예전 그대로 */
+let PAST = null;
+function pastSet(p){ PAST=(p && p.cut && p.tag && Array.isArray(p.names))? {cut:String(p.cut), tag:String(p.tag),
+    names:sortDist(p.names), districts:p.districts||{}, leaders:p.leaders||{}} : null; }
+function isPastD(d){ return !!PAST && String(d||'').indexOf(PAST.tag)===0; }
+/* 그 주일에 있던 구역들 */
+function distsAt(date){ return (PAST && date && String(date)<PAST.cut)? PAST.names : DIST_SORTED; }
 function applyRoster(d){
   if(!d || !d.districts || !Object.keys(d.districts).length) return false;
-  DISTRICTS=d.districts;
+  DISTRICTS=d.districts; pastSet(d.past);
   ROSTER_CHANGES=Array.isArray(d.changes)?d.changes:[];
   PHONES=d.phones||{};
   MEMBER_IDS=d.ids||{};
@@ -2363,7 +2375,7 @@ async function fetchRoster(){
     if(d && d.ok && d.districts){
       absorbToken(d);
       const keep={districts:d.districts, changes:d.changes, phones:d.phones,
-                  ids:d.ids, alias:d.alias, roles:d.roles};
+                  ids:d.ids, alias:d.alias, roles:d.roles, past:d.past||null};
       if(applyRoster(keep)){ saveRoster(keep); return true; }
     }
   }catch(e){ console.warn('명단 불러오기 실패(직전 명단 사용):',e); }
@@ -2400,6 +2412,11 @@ function dialAsk(a){
 function rosterOf(dist,date){
   let list=(DISTRICTS[dist]||[]).slice();
   const d=String(date||'');
+  if(isPastD(dist)){
+    /* 지난 편성 — 교역자·중보기도팀은 그때 명단을 받는다. 구역장은 받은 기록에 있는 분만 */
+    if(PAST.districts[dist]) list=PAST.districts[dist].slice();
+    else { const u=[]; reports.forEach(r=>{ if(r.district===dist && r.date===d) repNames(r).forEach(n=>{ if(u.indexOf(n)<0) u.push(n); }); }); return u; }
+  }
   ROSTER_CHANGES.forEach(c=>{
     if(c.district!==dist) return;
     if(d && d>=c.from) return;              /* 변경일 이후 → 현재 명단 그대로 */
@@ -2408,7 +2425,7 @@ function rosterOf(dist,date){
   });
   return list;
 }
-function distNum(d){const m=String(d).match(/(\d+)/);return m?parseInt(m[1],10):9999;}
+function distNum(d){const m=String(d).match(/(\d+)\s*구역/)||String(d).match(/(\d+)/);return m?parseInt(m[1],10):9999;}
 function sortDist(arr){return [...arr].sort((a,b)=>distNum(a)-distNum(b)||String(a).localeCompare(String(b),'ko'));}
 /*  보고서 목록을 구역 번호 순으로 — 1 · 2 … 9 · 10 · 13 · 25구역
  *  (이름의 숫자를 견주므로 10구역이 2구역보다 앞에 오는 일이 없다) */
@@ -2436,6 +2453,20 @@ const CATEGORIES = {
     반드시 맨 아래에 두어야 한다 — COMMITTEES 가 앞에서 6개를 잘라 쓰기 때문이다. */
  "영광 커넥트 앱": {위원장:"강유석 전도사", 교역자:"—"}
 };
+/*  2027년 위원장 — 2026-12-31 밤 11시(서버 전환과 같은 때)부터 바뀐다 (2026-12-24)  */
+const CAT27=new Date('2026-12-31T23:00:00+09:00');
+if(new Date()>=CAT27){
+  [['예배 ','홍춘섭'],['교육 ','권보상'],['봉사 ','이수철'],['차량 ','김낙훈'],['행정 ','엄주철'],['선교 ','소세영']].forEach(function(x){
+    Object.keys(CATEGORIES).forEach(function(k){ if(k.indexOf(x[0])===0) CATEGORIES[k].위원장=x[1]+' 장로'; });
+  });
+}
+/* 화면에 보이는 분류 이름 — 2027년부터 미디어는 예배위원회. 저장하는 값은 그대로라 지난 문의와 어긋나지 않는다 */
+function catFull(c){
+  if(new Date()<CAT27) return c;
+  if(c==='예배 (예배·방송·찬양)') return '예배 (예배·방송·미디어·찬양)';
+  if(c==='행정 (재정·행정·미디어·경조)') return '행정 (재정·행정·경조)';
+  return c;
+}
 // 위원장이 담당하는 6개 위원회(경조사·잘모르겠음 제외)
 const COMMITTEES = Object.keys(CATEGORIES).slice(0,6);
 /* 같은 (날짜+구역) 보고서가 여러 건이면 가장 나중에 저장된 1건만 사용 */
@@ -2637,6 +2668,8 @@ function dataSig(){
  *  서버(한 번에 3초쯤)를 두 번 기다리며 6초 넘게 화면을 계속 건드렸다.
  *  이미 받아오는 중이면 **그 약속을 그대로 돌려준다** — 요청은 한 번만 나간다. */
 let allJob=null;
+let CUT_NOW=null;
+function cutStale(){ return CUT_NOW!==null && CUT_NOW!==(PAST?PAST.cut:''); }
 function loadAll(){
   if(allJob) return allJob;
   allJob=loadAllOnce().then(function(v){ allJob=null; return v; },
@@ -2659,6 +2692,12 @@ async function loadAllOnce(){
     if(d&&d.error==='AUTH'){ onAuthLost(); return; }
     if(d&&d.ok){
       absorbToken(d);
+      /*  새 편성이 시작됐는데 들고 있는 명단이 예전 것이면, 자료를 쓰기 전에 명단부터 새로 받는다.
+       *  (구역 번호가 같아도 사람이 다르다 — 예전 명단으로 보고하는 일이 없게, 2026-12-24) */
+      if(needR && d.cut!==undefined){
+        CUT_NOW=String(d.cut||'');
+        if(cutStale()) await fetchRoster();
+      }
       /* 서버가 알려 준 내 정보(구역·분류·직분)를 조용히 맞춰 둔다.
          앱을 껐다 켠 사람도 다시 로그인하지 않고 '직분'을 받게 된다.
          서버 값이 빈칸이면 손대지 않는다(있던 값을 지우지 않기 위해). */
@@ -2679,6 +2718,7 @@ async function loadAllOnce(){
          *  보고 있던 화면이 첫 칸으로 튕겼다. (?go=helpdesk 가 문의하기로 열리던 원인) */
         const ga=(d.me.gradeAll===true);
         if((current.gradeAll===true)!==ga){ current.gradeAll=ga; meChanged=true; }
+        if(d.me.gradeEdit!==undefined) current.gradeEdit=(d.me.gradeEdit===true);
         /*  아카이브 서랍 — 서버가 참·거짓만 알려 준다 (2026-10-03) */
         const ar=(d.me.arch===true);
         if((current.arch===true)!==ar){ current.arch=ar; meChanged=true; paintHomeAdmin(); }
@@ -2981,6 +3021,7 @@ async function pushReport(rec){
     const d=await r.json().catch(()=>null);
     if(d&&d.error==='AUTH'){ onAuthLost(); return; }
     if(d&&d.error==='FORBIDDEN'){ alert(d.message||'권한이 없어 저장하지 못했습니다.'); return; }
+    if(d&&(d.error==='CLOSED'||d.error==='YEAR')){ alert(d.message||'저장하지 못했습니다.'); await loadAll(); return; }
     if(d&&d.error==='EMPTY'){ alert(d.message||'이미 저장된 보고서가 있어 빈 내용으로는 덮어쓸 수 없습니다.'); loadAll(); return; }
     absorbToken(d); loadAll();
   }catch(e){ console.warn('구역보고 저장 실패:',e); }
@@ -3078,7 +3119,7 @@ async function loginByName(){
         (옛 서버로 되돌아가면 roster 가 없으니 예전처럼 따로 받는다) */
     if(rosterIn && rosterIn.districts){
       const keep={districts:rosterIn.districts, changes:rosterIn.changes, phones:rosterIn.phones,
-                  ids:rosterIn.ids, alias:rosterIn.alias, roles:rosterIn.roles};
+                  ids:rosterIn.ids, alias:rosterIn.alias, roles:rosterIn.roles, past:rosterIn.past||null};
       if(applyRoster(keep)) saveRoster(keep);
     }
     if(!haveRoster()) await fetchRoster();
@@ -3093,7 +3134,7 @@ async function loginByName(){
            {district:(me&&me.district)||'',
             category:(me&&me.category)||'',
             duty:(me&&me.duty)||'', scope:(me&&me.scope)||'',
-            gradeAll:((me&&me.gradeAll)===true),
+            gradeAll:((me&&me.gradeAll)===true), gradeEdit:!(me&&me.gradeEdit===false),
             arch:((me&&me.arch)===true),
             stat:((me&&me.stat)===true),
             who:(me&&me.name)||nm});
@@ -4887,7 +4928,7 @@ function enterApp(role,scope){
       그대로 두면 교인 이름이 계속 보이므로 여기서 지운다. */
   if(subOnlyMe()||helpOnlyMe()){
     try{ localStorage.removeItem(ROSTER_KEY); }catch(e){}
-    DISTRICTS={}; DIST_NAMES=[]; DIST_SORTED=[]; PHONES={}; MEMBER_IDS={}; SUBM=null;
+    DISTRICTS={}; PAST=null; DIST_NAMES=[]; DIST_SORTED=[]; PHONES={}; MEMBER_IDS={}; SUBM=null;
     NAME_ALIAS={}; MEMBER_ROLE={}; ROSTER_CHANGES=[];
   }
   saveSession();
@@ -5096,7 +5137,7 @@ function applyAnonMode(){
 function initIntake(){
   applyAnonMode();
   const sel=document.getElementById('inCat');
-  sel.innerHTML='<option value="">선택</option>'+Object.keys(CATEGORIES).map(c=>`<option>${c}</option>`).join('');
+  sel.innerHTML='<option value="">선택</option>'+Object.keys(CATEGORIES).map(c=>`<option value="${c}">${catFull(c)}</option>`).join('');
   const upd=()=>{const c=sel.value;const r=CATEGORIES[c];
     document.getElementById('routePreview').innerHTML=r?('➡ 담당 자동 배정: <b>'+r.위원장+'</b>'+(r.교역자!=='—'?' · '+r.교역자:'')):'';};
   sel.onchange=upd; upd();
@@ -6791,6 +6832,8 @@ function gdBox(v,l){ return '<div class="gdkpi"><div class="v">'+v+'</div><div c
    · 누가 고치나 : 보이는 분은 다 고칠 수 있다 (교역자 + 담당 장로)
    · 지우기      : 교역자만 — 서버도 같은 기준으로 막는다  */
 function canSeeGradeAll(){ return !!current && current.gradeAll===true; }
+/* 고칠 수 있는가 — 2027년부터 교육위원장은 «보기»만 (서버도 같은 기준). 옛 서버는 값이 없으니 예전처럼 */
+function canGradeEdit(){ return canSeeGradeAll() && current.gradeEdit!==false; }
 function gdSexes(){ const a=(GRADE&&GRADE.sexes); return (Array.isArray(a)&&a.length)?a.map(String):['남','여']; }
 function gdLevels(){ const a=(GRADE&&GRADE.levels);
   return (Array.isArray(a)&&a.length)?a.map(String)
@@ -6857,7 +6900,7 @@ function gdpRow(g){
   const id=jsq(g.id||'');
   const kid=isKidCourse(g.course);
   const sx=String(g.sex||''), lv=String(g.level||'');
-  const open=String(gdEditId||'')===String(g.id||'');
+  const open=canGradeEdit() && String(gdEditId||'')===String(g.id||'');
   const tel=String(g.phone||'');
   let head='<div class="gdprow'+(open?' on':'')+'">'
     +'<b>'+esc(g.name||'')+'</b>'
@@ -6871,9 +6914,9 @@ function gdpRow(g){
             +'<a class="gmini sms" href="'+esc(smsHref(tel))+'" title="문자">💬</a>'
            : '<span class="gpnone">번호?</span>')
       /* 전화 📞 · 문자 💬 와 모양을 맞춘다 — 글씨 「고치기」는 옆 단추들과 어울리지 않았다 */
-      +'<button class="gmini ed'+(open?' on':'')+'" onclick="gdEditOpen(\''+id+'\')" '
+      +(!canGradeEdit()? '' : '<button class="gmini ed'+(open?' on':'')+'" onclick="gdEditOpen(\''+id+'\')" '
         +'title="'+(open?'닫기':'세부내용 고치기')+'" aria-label="'+(open?'닫기':'세부내용 고치기')+'">'
-        +(open?'✕':'✏️')+'</button>'
+        +(open?'✕':'✏️')+'</button>')
     +'</span></div>';
   if(!open) return head;
   /* ── 고치기 칸 ── */
@@ -7564,7 +7607,8 @@ function showReport(){
   document.getElementById('reportOk').innerHTML='';
   if(isAdmin){
     const sel=document.getElementById('adminDistSel');
-    sel.innerHTML='<option value="">구역을 선택하세요</option>'+DIST_SORTED.map(d=>`<option>${d}</option>`).join('');
+    sel.innerHTML='<option value="">구역을 선택하세요</option>'+DIST_SORTED.map(d=>`<option>${d}</option>`).join('')
+      +(PAST? `<optgroup label="${esc(PAST.tag.trim())} 편성 (지난 보고)">`+PAST.names.map(d=>`<option>${esc(d)}</option>`).join('')+'</optgroup>' : '');
     sel.value='';
     reportDist=null;
     document.getElementById('rfWho').textContent='구역 미선택';
@@ -7574,10 +7618,21 @@ function showReport(){
   }
   setReportBody(true);
   reportDist=current.district;
+  repWeekFit();
   document.getElementById('rfWho').textContent=reportDist+' · '+((current&&(current.role==='leader'||current.role==='elder')&&current.who)?current.who:'구역장');
   loadReportInto(); renderDatePick(); buildRosterCards(); renderReportStatus(); paintRepState();
 }
+/*  고른 구역의 편성과 주일의 해를 맞춘다 — 새 구역이면 새 편성 첫 주일부터, 지난 구역이면 그 전 주일까지 */
+function repWeekOk(d){ return !PAST || (String(d)<PAST.cut)===isPastD(reportDist); }
+function repWeekFit(){
+  if(repWeekOk(selWeek)) return;
+  if(isPastD(reportDist)){ const x=new Date(PAST.cut+'T00:00:00'); x.setDate(x.getDate()-7); selWeek=localISO(x); }
+  else { const n=lastSundays(1)[0]; selWeek=n<PAST.cut?PAST.cut:n; }
+  openMonth=parseInt(selWeek.slice(5,7),10);
+}
+let REP_CUT='';      /* 이 입력 화면을 열 때의 편성 — 적는 사이 편성이 바뀌었으면 보내지 않는다 */
 function loadReportInto(){
+  REP_CUT=PAST?PAST.cut:'';
   const prev=reports.find(r=>r.district===reportDist && r.date===selWeek);
   /*  다른 구역으로 옮긴 분(moved)은 입력 줄에서 빼고 아래에 「이동」으로만 보여 준다.
    *  그 주일에 «다른 구역 보고서»에 이미 담긴 분도 뺀다 — 같은 주일에 두 번 세지 않게 (2026-12-18) */
@@ -7616,7 +7671,7 @@ function applyPrevAbsent(){
 function adminDistChange(){
   const v=document.getElementById('adminDistSel').value;
   if(!v){ reportDist=null; document.getElementById('rfWho').textContent='구역 미선택'; setReportBody(false); return; }
-  reportDist=v; repEditing=false;
+  reportDist=v; repEditing=false; repWeekFit();
   document.getElementById('rfWho').textContent=reportDist+' · 구역장';
   setReportBody(true);
   document.getElementById('reportOk').innerHTML='';
@@ -7625,13 +7680,16 @@ function toggleDate(){const p=document.getElementById('datePanel');const open=p.
 function renderDatePick(){
   document.getElementById('dateSel').textContent=fmtSun(selWeek);
   document.getElementById('rfDate').value=selWeek;
-  document.getElementById('monthRow').innerHTML=REP_MONTHS.map(mm=>`<button class="mbtn ${mm.m===openMonth?'on':''}" data-m="${mm.m}">${mm.m}월</button>`).join('');
+  const sy=+selWeek.slice(0,4), sm=+selWeek.slice(5,7);
+  const months=REP_MONTHS.some(x=>x.y===sy&&x.m===sm)? REP_MONTHS : REP_MONTHS.slice(1).concat([{y:sy,m:sm}]);   /* 12/31 밤에 1월을 고를 수 있게 */
+  document.getElementById('monthRow').innerHTML=months.map(mm=>`<button class="mbtn ${mm.m===openMonth?'on':''}" data-m="${mm.m}">${mm.m}월</button>`).join('');
   document.querySelectorAll('#monthRow .mbtn').forEach(b=>b.onclick=()=>{openMonth=+b.dataset.m;renderDatePick();});
-  const mm=REP_MONTHS.find(x=>x.m===openMonth)||REP_MONTHS[REP_MONTHS.length-1];
+  const mm=months.find(x=>x.m===openMonth)||months[months.length-1];
   const cur=curSunday();
   document.getElementById('sundayList').innerHTML=sundaysOf(mm.y,openMonth).map(d=>{const done=repDone(d);const future=d>cur;
     let st,cls; if(done){st='✔ 작성완료';cls='done';} else if(future){st='예정';cls='future';} else {st='미입력';cls='no';}
-    const lock=future&&!done;
+    let lock=future&&!done;
+    if(!repWeekOk(d)){ lock=true; st=isPastD(reportDist)?'새 편성':'지난해 마감'; cls='future'; }
     return `<div class="sundayrow ${d===selWeek?'sel':''} ${lock?'dim':''}" ${lock?'':'data-d="'+d+'"'}>${d.slice(5).replace('-','.')} 주일<span class="st ${cls}">${st}</span></div>`;}).join('');
   document.querySelectorAll('#sundayList .sundayrow[data-d]').forEach(r=>r.onclick=()=>{selWeek=r.dataset.d;repEditing=false;toggleDate();loadReportInto();renderDatePick();buildRosterCards();renderReportStatus();paintRepState();});
   updWeekNote();
@@ -7861,13 +7919,14 @@ function paintPrevBar(ab){
     : `<div class="loadbar"><div class="lt">지난 보고(${prevAbs.date.slice(5).replace('-','.')})에 결석 사유가 <b>${hit.length}명</b> 있습니다. 그대로 가져올까요?</div><button onclick="applyPrevAbsent()">가져오기</button></div>`;
 }
 function submissionBoardHtml(dateLabel, doneSet, myDist, clickable){
-  const pills=DIST_SORTED.map(d=>{const ok=doneSet.has(d);const me=myDist&&d===myDist;const bg=ok?'background:#dcfce7;color:#15803d':'background:#fef2f2;color:#991b1b';
+  const all=distsAt(dateLabel);
+  const pills=all.map(d=>{const ok=doneSet.has(d);const me=myDist&&d===myDist;const bg=ok?'background:#dcfce7;color:#15803d':'background:#fef2f2;color:#991b1b';
     /*  2026-09-16 : 미제출(빨강)도 누를 수 있게 했다.
         「2구역이 안 냈네, 누구네 구역이지?」를 그 자리에서 확인하시라고 —
         열면 구역장·구역원·최근 4주 제출 이력이 나온다 (보고 내용은 비어 있다) */
     const clk=clickable?` clickable" onclick="openReportDetail('${d.replace(/'/g,"\\'")}','${dateLabel}')`:'"';
     return `<span class="pill${clk}" style="${bg}${me?';outline:2px solid var(--teal)':''}">${ok?'✔ ':''}${d}</span>`;}).join(' ');
-  return `<div class="mini" style="margin-bottom:6px">${dateLabel} 기준 · 제출 <b>${doneSet.size}</b> / ${DIST_NAMES.length} 구역</div>${pills}`;
+  return `<div class="mini" style="margin-bottom:6px">${dateLabel} 기준 · 제출 <b>${doneSet.size}</b> / ${all.length} 구역</div>${pills}`;
 }
 /*  이번 주 구역 제출 현황 — 전 구역을 본다.
  *  SUBM(서버가 주는 제출 목록)이 있으면 그것으로 세고,
@@ -7884,6 +7943,8 @@ function renderReportStatus(){
 let repSubmitting=false;
 async function submitReport(){
   if(!reportDist){ alert('구역을 먼저 선택하세요.'); return; }
+  if(cutStale() || !repWeekOk(selWeek) || REP_CUT!==(PAST?PAST.cut:'')
+     || (current.role!=='admin' && reportDist!==current.district)){ alert('구역 편성이 새로 바뀌었습니다.\n새 명단을 받은 뒤 다시 입력해 주세요.'); await loadAll(); showReport(); return; }
   /* 연타로 같은 보고서가 두 번 저장되는 것을 막음 (저장이 끝나면 바로 풀림) */
   if(repSubmitting) return;
   /* 이미 제출된 주일이면 덮어쓰기 확인 */
@@ -8511,7 +8572,22 @@ let charts={};
    그 주일 칸 자체가 없어 지난 주일이 떠 있었다(오늘이 9/6인데 8/30이 보이던 문제).
    이제 **이번 주일은 보고가 없어도 항상 맨 위에 넣는다.** */
 function dashWeeks(){
-  return [...new Set(reports.map(r=>r.date).concat([curSunday()]))].sort().reverse();
+  /* 새 편성을 켠 뒤 첫 주일이 오기 전에도 새 구역을 볼 수 있게 그 주일을 넣어 둔다 */
+  return [...new Set(reports.map(r=>r.date).concat([curSunday()], PAST&&PAST.cut>curSunday()?[PAST.cut]:[]))].sort().reverse();
+}
+/* 해마다 바뀌는 편성 — 누르면 그 편성의 가장 최근 주일로 간다 (새 편성 뒤에만 보인다) */
+function paintYrSeg(){
+  const b=document.getElementById('yrSeg'), sel=document.getElementById('weekSel'); if(!b||!sel) return;
+  if(!PAST){ b.innerHTML=''; return; }
+  const y=+PAST.cut.slice(0,4), old=sel.value<PAST.cut;
+  const has=p=>[...sel.options].some(o=>(o.value<PAST.cut)===p);
+  const btn=(p,t)=>'<button type="button" class="'+(old===p?'on':'')+'"'+(has(p)?'':' disabled')+' onclick="yrGo('+p+')">'+t+'</button>';
+  b.innerHTML=btn(false,y+'년 편성')+btn(true,(y-1)+'년 편성');
+}
+function yrGo(p){
+  const sel=document.getElementById('weekSel');
+  const o=[...sel.options].filter(o=>(o.value<PAST.cut)===p)[0]; if(!o) return;
+  sel.value=o.value; renderDash();
 }
 function initWeekSel(){
   const sel=document.getElementById('weekSel');
@@ -8570,6 +8646,7 @@ function renderFaith(){
 function cSum(wkReports,key){return wkReports.reduce((a,r)=>a+Object.values(r.detail||{}).reduce((b,p)=>b+((p.c&&p.c[key])||0),0),0);}
 function renderDash(){
   initWeekSel();
+  paintYrSeg();
   const wk=document.getElementById('weekSel').value;
   /*  ★ 2026-09-14 고침 — 구역 순서 ★
    *  예전에는 시트에 쌓인 줄 순서(= 구역장이 보고를 낸 순서)를 그대로 썼다.
@@ -8581,8 +8658,9 @@ function renderDash(){
   const reported=new Set(wkReports.map(r=>r.district));
   const sunTot=wkReports.reduce((a,r)=>a+r.sundayPresent.length,0);
   const absTot=wkReports.reduce((a,r)=>a+r.sundayAbsent.length,0);
-  const missing=DIST_NAMES.filter(d=>!reported.has(d));
-  const total=DIST_NAMES.reduce((a,d)=>a+rosterOf(d,wk).length,0);
+  const distW=distsAt(wk);     /* 그 주일의 편성 — 작년 주일은 작년 구역으로 센다 */
+  const missing=distW.filter(d=>!reported.has(d));
+  const total=distW.reduce((a,d)=>a+rosterOf(d,wk).length,0);
   /* 출석률은 '보고를 낸 구역'의 재적으로만 나눈다.
      전체 재적으로 나누면 미보고 구역까지 결석으로 잡혀 실제보다 훨씬 낮게 나온다. */
   const repTotal=[...reported].reduce((a,d)=>a+rosterOf(d,wk).length,0);
@@ -8603,7 +8681,7 @@ function renderDash(){
         (reported.size? '제출 '+reported.size+'구역 · 출석률 '+rate+'%' : '제출한 구역 없음')
         + (prevSun==null?'':' · 전주 대비 '+diff))+
     kpi(absTot,'결석','주일 1·2부 미출석','warn')+
-    kpi(missing.length+' <small>/'+DIST_NAMES.length+'</small>','미보고 구역','보고 완료 '+reported.size+'구역','amber')+
+    kpi(missing.length+' <small>/'+distW.length+'</small>','미보고 구역','보고 완료 '+reported.size+'구역','amber')+
     kpi(fbOpen,'미처리 문의','접수 '+fbBy('접수')+' · 처리중 '+fbBy('처리중')+' · 보류 '+fbBy('보류'));
   renderGradeDash();
   tcLoad();
@@ -8697,7 +8775,8 @@ function sundaysUpTo(date,n){
 }
 /*  최근 4주 제출 이력 — [[MM-DD, 냈나], …] */
 function subHistory(dist,date,n){
-  return sundaysUpTo(date,n||4).map(function(w){
+  /* 편성이 다른 주일은 뺀다 — 새 구역이 작년 12월을 «미제출»로 보이지 않게 */
+  return sundaysUpTo(date,n||4).filter(function(w){ return distsAt(w)===distsAt(date); }).map(function(w){
     return [w.slice(5), reports.some(r=>r.district===dist && r.date===w)];
   });
 }
@@ -8818,6 +8897,7 @@ function repBackUp(e){
  *  예전에는 앱에 박혀 있던 계정 목록에서 뽑았다. 그 목록을 없앴으므로
  *  이제 **로그인한 뒤 서버에서 받은 명단·직책**에서 찾는다. */
 function leaderOf(dist){
+  if(isPastD(dist)) return PAST.leaders[dist]||'';
   const ns=(DISTRICTS&&DISTRICTS[dist])||[];
   for(const n of ns){ if(String(MEMBER_ROLE[n]||'').indexOf('구역장')>=0) return n; }
   return '';
@@ -9398,8 +9478,9 @@ function chronicMap(){
   const weeks=[...new Set(reports.map(r=>r.date))].sort().slice(-3);
   const cnt={};
   reports.filter(r=>weeks.includes(r.date)).forEach(r=>(r.sundayAbsent||[])
-    .forEach(a=>{const k=r.district+' '+a.name; cnt[k]=(cnt[k]||0)+1;}));
-  const m={}; Object.keys(cnt).forEach(k=>{ if(cnt[k]>=3) m[k]=true; });
+    .forEach(a=>{const k=PAST? canonName(a.name) : r.district+' '+a.name;     /* 구역 번호가 바뀌어도 같은 분으로 이어 센다 */
+      const c=cnt[k]=cnt[k]||{n:0,at:'',as:''}; c.n++; if(r.date>=c.at){ c.at=r.date; c.as=r.district+' '+a.name; } }));
+  const m={}; Object.keys(cnt).forEach(k=>{ if(cnt[k].n>=3) m[cnt[k].as]=true; });
   return m;
 }
 function absSetMode(m){
@@ -9598,7 +9679,9 @@ function resetAll(){if(confirm('모든 데이터를 지우고 초기화할까요
  *  「릴리스노트.md」 를 앱을 만들 때 그대로 옮겨 담는다.
  *  여기에 손으로 적는 내용은 없다 — 파일 하나만 고치면 화면이 따라 바뀐다.
  *  누구나(로그인 안 해도) 볼 수 있다. 사람 이름·자료는 한 줄도 들어 있지 않다. */
-const RELEASES=[{"d": "2026.12.18", "k": "앱＋서버", "v": "서버 v80", "t": "성도 기록이 구역을 옮겨도 이어집니다", "g": [["개선", ["성도님이 구역을 옮기시면 <b>지난 출석·결석 사유·기도제목·특이사항</b>이 새 구역장의 「성도 조회」에 이어집니다 — 「지나온 구역」과 당시 구역이 함께 표시됩니다"]], ["안전", ["옮기신 분의 기록은 지금 구역장과 교역자만 볼 수 있습니다. 이전 구역장에게는 이름과 「이동」만 보이고, 지난 보고서를 고쳐 다시 내도 기록은 지워지지 않습니다"]], ["참고", ["구역보고를 쓰고 내는 방법은 그대로입니다"]]]}, {"d": "2026.12.14", "k": "앱＋서버", "v": "서버 v79", "t": "차량 야간 신청", "g": [["개선", ["밤에 시작해 <b>다음 날 새벽까지</b> 쓰는 차량도 신청할 수 있습니다 — 예: 밤 10시 ~ 다음 날 새벽 1시", "예약 현황에 「다음 날」이 함께 표시되고, 어젯밤부터 이어지는 일정도 보입니다"]], ["수정", ["밤 12시에 끝나는 신청이 저장되지 않던 문제를 고쳤습니다"]]]}, {"d": "2026.11.21", "k": "앱", "v": "", "t": "당겨서 새로 고침 · 자동 새로 고침", "g": [["새로", ["화면 맨 위에서 <b>아래로 당겼다 놓으면</b> 앱을 새로 고칩니다 — 글을 쓰던 중이면 한 번 더 여쭙니다"]], ["개선", ["앱을 <b>10분 넘게</b> 나갔다가 다시 열거나, <b>날짜가 바뀐 뒤 처음 열면</b> 저절로 새 화면으로 바뀝니다 — 글을 쓰던 중에는 기다렸다가 홈으로 가실 때 바뀝니다"]]]}, {"d": "2026.11.20", "k": "앱＋서버", "v": "서버 v75", "t": "2027 교회학교 교사 지원", "g": [["새로", ["신청 기간 동안 홈 맨 위 안내 띠를 누르면 <b>2027 교회학교 교사 지원</b>을 신청할 수 있습니다 — 이름·연락처·희망 부서·경험만 넣으면 됩니다"]], ["수정", ["(11/21) 앱을 열어도 안내 띠가 늦게 보이거나, 껐다 켜야 보이던 문제를 고쳤습니다 — 이제 열자마자 보이고, 앱이 새로 바뀌면 홈 화면에서 저절로 새 화면으로 바뀝니다"]], ["참고", ["신청 내용은 교역자만 볼 수 있고, 담당 교역자가 연락드립니다. 앱이 어려우신 분은 사무실이나 교역자께 말씀하시면 대신 입력해 드립니다"]]]}, {"d": "2026.11.09", "k": "앱", "v": "", "t": "구역보고 월삭예배 체크", "g": [["수정", ["월삭예배 칸이 <b>첫째 토요일 다음 주일</b> 보고에서 열리도록 고쳤습니다 — 1일이 주일인 달은 8일 주일에 체크합니다 (이번 달은 11월 8일)"]]]}, {"d": "2026.11.09", "k": "앱＋서버", "v": "서버 v74", "t": "차량 신청 삭제", "g": [["새로", ["잘못 낸 <b>차량 신청을 직접 삭제</b>할 수 있습니다 — 예약 현황의 「삭제」를 누르고 신청할 때 적은 연락처 뒤 4자리를 넣으면 됩니다"]], ["개선", ["차량 담당자도 승인·반려 옆의 「삭제」로 바로 지울 수 있고, 지운 시간은 바로 다시 신청할 수 있습니다"]], ["안전", ["뒤 4자리를 여러 번 틀리면 잠시 잠깁니다"]]]}, {"d": "2026.11.02", "k": "앱", "v": "", "t": "장소 사용 현황 화면 쉬기", "g": [["참고", ["입구 모니터·태블릿용 <b>장소 사용 현황 화면</b>은 지금 쓰지 않아 잠시 쉽니다 — 필요할 때 다시 켭니다"]]]}, {"d": "2026.10.28", "k": "앱＋서버", "v": "서버 v73", "t": "공개 문의도 비밀번호", "g": [["개선", ["문의를 <b>공개로 올릴 때도 조회용 비밀번호(숫자 4자리)</b>를 넣습니다 — 공개 여부는 「🔓 공개로 올리기」로 따로 고릅니다"]], ["안전", ["공개 문의가 나중에 비공개로 바뀌어도, 쓴 분은 <b>넣은 비밀번호로 계속</b> 열어 볼 수 있습니다"]]]}, {"d": "2026.10.28", "k": "앱＋서버", "v": "서버 v72", "t": "성도 조회 — 전체 구역 연락", "g": [["새로", ["구역장·장로·위원장·부장은 <b>성도 조회</b>에서 <b>전체 구역</b> 성도를 찾아 바로 <b>전화·문자</b>할 수 있습니다 (위원장·부장 메뉴에도 생김)"]], ["개선", ["전화·문자 단추를 누르면 <b>「연결할까요?」</b>를 먼저 물어 잘못 눌러 걸리는 일이 없습니다"]], ["안전", ["다른 구역 성도는 <b>이름·구역·연락처만</b> 보이고, 출석·기도제목·특이사항은 지금처럼 그 구역 구역장과 교역자만 봅니다"]]]}, {"d": "2026.10.25", "k": "앱", "v": "", "t": "문의 첨부 사진 크게 보기", "g": [["수정", ["문의에 <b>첨부된 사진</b>을 누르면 하얀 화면만 나오던 문제를 고쳤습니다 — 이제 앱 안에서 사진이 크게 열리고, 두 손가락으로 확대할 수 있습니다"]]]}, {"d": "2026.10.16", "k": "앱", "v": "", "t": "장소 사용 현황 모니터 화면", "g": [["새로", ["세미나실 입구 모니터·태블릿에 띄우는 <b>장소 사용 현황 화면</b>이 생겼습니다 — 지금 사용 중인지, 오늘 일정, 이번 주 다음 일정이 저절로 바뀌어 보입니다"]], ["개선", ["「지금 사용 중 / 비어 있음」 칸을 크게 키웠고, 화면이 오래 켜져 있어도 상하지 않도록 몇 분마다 위치·배경색이 조금씩 바뀝니다", "장소 사용 신청을 열면 <b>지금 이후 시각</b>부터 고를 수 있고, 지난 날짜·시간은 뜨지 않습니다"]]]}, {"d": "2026.10.12", "k": "앱＋서버", "v": "서버 v69", "t": "중보기도 진행 확인", "g": [["새로", ["중보기도를 신청하면 <b>「내가 올린 기도제목」</b>에서 <b>접수 → 기도 중 → 마침·응답</b> 진행을 볼 수 있습니다", "중보기도팀이 <b>「함께 기도합니다」</b>를 누르면 신청하신 분 화면이 「기도 중」으로 바뀌고, 팀의 <b>한마디</b>도 보입니다"]], ["안전", ["신청한 폰만 가진 확인 열쇠가 있어야 보여 주며, 이름·구역은 폰에 남기지 않습니다"]], ["참고", ["진행 상황은 <b>신청한 그 폰에서만</b> 확인할 수 있습니다"]]]}, {"d": "2026.10.10", "k": "앱", "v": "", "t": "태블릿·PC는 전체 메뉴", "g": [["개선", ["교역자 상단 메뉴 — <b>스마트폰</b>에서는 지금처럼 접혀 있고, <b>태블릿·PC</b>에서는 전체 메뉴가 한 번에 보입니다", "태블릿·PC 메뉴는 <b>대시보드 · 문의 접수 처리</b>가 맨 앞에 옵니다"]]]}, {"d": "2026.10.10", "k": "앱＋서버", "v": "서버 v68", "t": "지난 주보 1년치", "g": [["개선", ["<b>지난 주보</b>를 최근 8주에서 <b>1년치</b>까지 볼 수 있습니다 — 처음엔 8주, 「더 보기」로 펼칩니다", "지난 주보 목록을 날짜만 보이게 정리해, 주보 화면이 더 빨리 열리고 데이터도 덜 씁니다"]]]}, {"d": "2026.10.10", "k": "앱＋서버", "v": "서버 v67", "t": "회신 고치기", "g": [["새로", ["내가 쓴 <b>회신</b>을 <b>「수정」</b>으로 고칠 수 있습니다 — 고친 회신에는 「수정됨」과 고친 시각이 표시됩니다"]], ["개선", ["고치면서 새로 넣은 <b>@이름</b>에게만 알림이 갑니다 (이미 부른 분께 다시 가지 않습니다)"]], ["안전", ["남이 쓴 회신은 고칠 수 없고, 지우기는 쓴 본인과 교역자만 됩니다 — 서버에서도 막습니다"]]]}, {"d": "2026.10.10", "k": "앱＋서버", "v": "서버 v66", "t": "@로 불러서 알리기", "g": [["새로", ["문의 <b>회신</b>·차량 <b>반려 사유</b> 칸에 <b>@</b>를 치면 이름 목록이 뜹니다 — 고른 분께 앱 알림이 남습니다", "불린 분은 앱을 열 때 <b>「나를 부른 글」</b> 팝업이 뜨고, 「보러 가기」로 그 글이 펼쳐진 채 열립니다", "회신을 저장하면 <b>「💬 문자로도 알리기」</b> 단추가 나와, 내 폰 문자앱으로 바로 알릴 수 있습니다"]], ["개선", ["불린 분은 그 문의 한 건을 담당처럼 보고 회신할 수 있습니다"]], ["안전", ["누구를 불렀는지는 서버가 직접 확인하고, 회신을 지우면 그 알림과 열람도 함께 사라집니다"]]]}, {"d": "2026.10.07", "k": "앱", "v": "", "t": "주보가 빨리 열립니다", "g": [["개선", ["<b>주보</b>가 훨씬 빨리 열립니다 — 한 번 본 주보는 기다리지 않고 바로 뜹니다", "주보를 한 면씩 넘길 때 면과 면이 이어져 보여, 경계에 걸친 글씨가 잘리지 않습니다", "확대하면 주보 칸 전체 폭까지 커지고, 주보 칸이 화면 높이에 맞춰집니다", "공개 문의는 파랑 테두리로 눈에 띄게 표시됩니다", "홈 화면 <b>주보</b>·<b>차량사용신청</b> 아이콘을 새로 바꿨습니다"]]]}, {"d": "2026.10.07", "k": "앱", "v": "", "t": "홈 화면에 «주보»", "g": [["새로", ["홈 화면에 <b>주보</b>가 생겼습니다 — 이번 주 주보를 한 면씩 크게, 옆으로 넘겨 보실 수 있습니다", "두 번 누르거나 두 손가락으로 벌리면 최대 8배까지 커지고, 「펼쳐 보기」로 전체 모습도 보실 수 있습니다", "지난 주보는 최근 8주까지 · 새 주보가 올라오면 타일에 <b>N</b> 표시"]], ["참고", ["영광소식(교회 홈페이지 소식)은 홈 화면에서 빠졌습니다"]]]}, {"d": "2026.10.07", "k": "앱＋서버", "v": "서버 v64", "t": "비밀번호 없이 «공개 문의»", "g": [["새로", ["문의하기에서 조회용 비밀번호를 <b>비워 두면 공개 문의</b>로 접수됩니다 — 접수 전에 한 번 더 여쭙니다", "공개 문의는 <b>문의 확인</b>에서 누구나 내용·사진·처리 상태·담당자 회신을 볼 수 있습니다"]], ["안전", ["공개 문의라도 <b>이름·연락처는 공개되지 않습니다</b>. 비밀번호를 넣으면 지금처럼 본인과 담당자만 봅니다", "교역자는 공개 문의를 비공개로 돌릴 수 있습니다"]]]}, {"d": "2026.10.04", "k": "앱＋서버", "v": "서버 v62", "t": "3호차도 아무 날이나 신청", "g": [["개선", ["<b>3호차(7777)</b>를 다른 차와 똑같이 <b>아무 날이나</b> 신청하실 수 있습니다", "차 고르는 칸의 「주일만」·「담임목사님」 표시를 뺐습니다"]], ["수정", ["날이 바뀐 뒤 처음 열면 <b>어제 날짜</b>가 기본으로 잡히던 문제 (장소·차량 둘 다)"]]]}, {"d": "2026.10.03", "k": "앱", "v": "", "t": "신청하신 분께 바로 전화·문자", "g": [["새로", ["<b>문의 확인</b>·<b>문의 접수 처리</b>에서 접수자에게 <b>전화 · 문자</b>를 바로 거실 수 있습니다", "<b>장소 사용 신청</b>의 예약 현황에서도 신청하신 분께 바로 거실 수 있습니다"]], ["수정", ["차량 신청 화면의 전화·문자 단추가 <b>민낯으로 보이던</b> 것을 고쳤습니다"]], ["안전", ["연락처와 이 단추는 <b>담당자와 교역자에게만</b> 보입니다", "쓰시던 기기에서 <b>로그아웃하면</b> 손에 들고 있던 연락처도 함께 지웁니다 — 다음 분께 비치지 않습니다"]], ["참고", ["번호가 아닌 연락처(메일 등)에는 단추 없이 글자만 보여 드립니다"]]]}, {"d": "2026.10.03", "k": "앱", "v": "", "t": "보시던 자리에서 바로 처리", "g": [["새로", ["<b>차량 사용 신청</b> 화면 아래 「예약 현황」에서 차량 담당자가 <b>바로 승인·반려</b>하실 수 있습니다", "신청하신 분께 <b>전화 · 문자</b>도 그 자리에서 바로 거실 수 있습니다", "<b>문의 확인</b> 화면에서 담당자가 <b>바로 확인 · 회신 · 처리 상태 변경</b>을 하실 수 있습니다"]], ["수정", ["차량위원장님께 <b>「차량 신청」 칸이 안 보이던 문제</b> — 이제 보입니다"]], ["참고", ["담당이 아닌 문의는 지금까지와 똑같이 <b>비밀번호 4자리</b>를 넣어야 열립니다", "「차량 신청 관리」·「문의 접수 처리」 메뉴는 <b>그대로</b> 있습니다. 건수가 많을 때는 그쪽이 보기 편합니다"]]]}, {"d": "2026.10.03", "k": "앱", "v": "", "t": "홈 화면에서 차량 사용 신청 바로", "g": [["개선", ["<b>차량 사용 신청</b>을 홈 화면 칸으로 올렸습니다 — 아카이브를 거치지 않으셔도 됩니다", "<b>신급 교육 신청</b>은 아카이브로 옮겼습니다. 신청 기간에만 쓰는 창구라서입니다"]], ["참고", ["신급 교육 신청은 쓰시던 <b>주소·QR 코드로 그대로</b> 들어가실 수 있습니다"]]]}, {"d": "2026.10.02", "k": "앱＋서버", "v": "서버 v60", "t": "차량 사용 신청", "g": [["새로", ["교회 <b>차량 3대</b>를 앱에서 신청하실 수 있습니다 — 1호차 2655 · 2호차 4711 · 3호차 7777", "신청할 때 <b>이름 · 연락처 · 사용일시 · 목적지</b>를 적습니다. 로그인하지 않으셔도 됩니다", "차량 담당자는 신청자에게 <b>전화 · 문자</b>를 바로 걸 수 있고, <b>승인 · 반려</b>를 정합니다"]], ["안전", ["같은 차 · 같은 시간이 <b>겹치면 신청되지 않습니다</b> — 화면에서 한 번, 서버에서 한 번 더 막습니다", "반려하실 때는 <b>사유</b>를 적어야 합니다. 신청하신 분께 그대로 보입니다", "신청자 연락처는 <b>차량 담당자에게만</b> 보입니다"]], ["참고", ["3호차는 담임목사님 전용이라 <b>주일에만</b> 신청하실 수 있습니다"]]]}, {"d": "2026.10.01", "k": "앱", "v": "", "t": "릴리스노트 들어가는 자리를 넓힘", "g": [["개선", ["교회 <b>로고</b>를 눌러도 릴리스노트가 열립니다 — 이름만 눌러야 했던 것을 넓혔습니다"]]]}, {"d": "2026.09.30", "k": "앱", "v": "", "t": "릴리스노트 번호를 하나로", "g": [["개선", ["머리글 알약과 카드가 <b>같은 번호</b>를 씁니다 — V25 · V24 · V23 …", "알약 글씨를 <b>V</b>25 처럼 대문자로 키워 읽기 좋게 했습니다"]], ["참고", ["서버 번호(v59 같은 것)는 카드 맨 끝에 흐리게만 둡니다. 세는 대상이 달라 V번호와 안 맞습니다"]]]}, {"d": "2026.09.30", "k": "서버", "v": "서버 v59", "t": "문의 담당자가 확인·회신할 수 있게", "g": [["새로", ["담당으로 지정되면 <b>확인 표시</b>가 남고, <b>회신</b>과 <b>처리 상태 변경</b>도 할 수 있습니다"]], ["수정", ["담당으로 지정된 위원회·담임목사가 문의를 열어도 <b>영영 「미확인」</b>으로만 남던 문제", "담임목사로 지정된 문의는 내용조차 가려져 보이던 문제"]], ["안전", ["담당 목록 자체는 교역자만 바꿉니다 — 담당자가 스스로 빠질 수 없습니다"]], ["참고", ["예전에 쌓인 「미확인」 표시는 그대로 두었습니다. 이제부터 여시면 ✔ 가 붙습니다"]]]}, {"d": "2026.09.29", "k": "앱＋서버", "v": "서버 v58", "t": "구역보고 큐티·성경 칸", "g": [["새로", ["구역보고에 「성경읽기(장)」·「QT·가정예배(회)」 칸을 되살렸습니다", "구역장이 <b>우리 구역만</b> 켜서 쓸 수 있습니다 — 다른 구역은 그대로입니다", "성경 장수는 숫자판으로 칩니다. 30장 같은 큰 수도 들어갑니다"]], ["개선", ["켠 구역의 보고서에만 「성경 N장 · QT N회」가 함께 나옵니다", "예전에 저장돼 있던 값도 그대로 되살아납니다"]], ["참고", ["대시보드에는 집계되지 않습니다 — 원하는 구역만 쓰는 자율 항목이기 때문입니다"]]]}, {"d": "2026.09.23", "k": "앱", "v": "", "t": "홈 화면 방문자 숫자", "g": [["개선", ["숫자가 「뚝」 하고 바뀌지 않고 부드럽게 올라갑니다", "세는 동안 글자가 좌우로 흔들리지 않습니다"]]]}, {"d": "2026.09.21", "k": "앱＋서버", "v": "서버 v56·v57", "t": "신급 교육 일정 + 대시보드 안정화", "g": [["새로", ["신급 교육 화면에 <b>교육 일정</b>이 나옵니다 (OT·교육·문답식·성례식)", "지난 일정은 흐리게, 진행 중인 일정은 초록으로 보입니다", "신청 마감 뒤에도 교역자는 추가로 넣을 수 있습니다"]], ["개선", ["대시보드에 들어갈 때 메뉴가 바뀌며 화면이 튀던 것을 없앴습니다", "같은 자료를 두 번 불러오던 것을 한 번으로 줄여 3초 빨라졌습니다"]], ["수정", ["마감 다음 날에도 「0일 남음」으로 보이던 문제", "화면에 들어올 때마다 그래프가 처음부터 다시 그려지던 문제"]]]}, {"d": "2026.09.20", "k": "서버", "v": "서버 v54", "t": "구역예배 주간 제한 · 비밀번호 잠금", "g": [["개선", ["구역예배 출석은 <b>매월 첫째·셋째 주일</b>에만 체크됩니다 — 잘못 넣는 일을 막습니다", "비밀번호 잠금을 「5회 틀리면 10분」에서 「10회 틀리면 5분」으로 바꿨습니다"]]]}, {"d": "2026.09.18", "k": "앱＋서버", "v": "서버 v53", "t": "미제출 구역 연락", "g": [["새로", ["대시보드에서 미제출 구역을 누르면 구역장에게 <b>전화·문자</b>를 바로 보낼 수 있습니다", "문자를 누르면 보고 요청 문구가 저절로 들어갑니다"]], ["개선", ["문의 열람이 성공했을 때도 기록에 남깁니다"]]]}, {"d": "2026.09.17", "k": "앱＋서버", "v": "서버 v52", "t": "구역 제출 현황 전체 공개", "g": [["새로", ["다른 구역의 <b>제출 여부</b>도 볼 수 있습니다", "한 구역에 부구역장 계정을 더할 수 있습니다"]], ["참고", ["제출 여부만 보입니다 — 다른 구역의 보고 내용은 보이지 않습니다"]]]}, {"d": "2026.09.16", "k": "앱＋서버", "v": "서버 v51", "t": "신급 교육 신청 단순화", "g": [["개선", ["신청서에서 구역 선택을 없앴습니다 — 이름·연락처·교육 과정만 고르면 됩니다", "미제출 구역도 눌러서 확인할 수 있습니다"]], ["수정", ["신청일이 「ep 14」처럼 이상하게 보이던 문제"]]]}, {"d": "2026.09.15", "k": "앱", "v": "", "t": "결석자 관리 새 화면", "g": [["새로", ["결석자를 <b>사유별·구역별</b>로 한눈에 볼 수 있게 새로 만들었습니다", "결석 사유 그래프를 누르면 누구인지 바로 보입니다"]], ["개선", ["신급 명단의 「고치기」를 연필 그림으로 바꿨습니다", "새벽예배 표기를 「(명)」에서 「(횟수)」로 바로잡았습니다", "보고서 상자는 바깥을 눌러도 닫힙니다", "뜻이 없던 「구역예배 진행률」 그래프를 뺐습니다"]], ["수정", ["그래프를 누르면 화면이 아래로 딸려 내려가던 문제"]]]}, {"d": "2026.09.14", "k": "앱＋서버", "v": "서버 v49·v50", "t": "헬프데스크 · 신급 담당 화면", "g": [["새로", ["영광 커넥트 <b>헬프데스크</b>를 손봤습니다 — 앱 설치·사용 도움을 요청하는 곳입니다", "신급 교육 담당 장로님 화면을 따로 만들었습니다"]], ["개선", ["로그인 실패 안내를 경고창 대신 카드 안 빨간 글로 바꿨습니다", "대시보드 구역 차례를 숫자 순으로 세웠습니다 — 9구역 다음이 10구역입니다"]]]}, {"d": "2026.09.13", "k": "앱＋서버", "v": "서버 v48", "t": "로그인 속도 · 방문자 수", "g": [["개선", ["로그인이 빨라졌습니다 — 서버를 세 번 부르던 것을 두 번으로 줄였습니다", "헬프데스크 칸은 담당하시는 분에게만 보입니다"]], ["수정", ["방문자 수가 깜빡이거나 부풀려지던 문제", "비밀번호 앞자리가 0이면 로그인이 안 되던 문제"]]]}, {"d": "2026.09.12", "k": "앱＋서버", "v": "서버 v45", "t": "아카이브 · 헬프데스크 개설", "g": [["새로", ["<b>아카이브 폴더</b>를 열었습니다 — 지난 자료를 모아 둡니다", "<b>영광 커넥트 헬프데스크</b>를 열었습니다"]], ["개선", ["경조사 담당을 지정할 수 있게 했습니다"]]]}, {"d": "2026.09.11", "k": "서버", "v": "서버 v44", "t": "「문의만」 권한", "g": [["새로", ["문의 접수 처리 하나만 보이는 권한을 만들었습니다"]], ["안전", ["이 권한은 구역보고·명단·신급 자료를 서버에서 아예 내려보내지 않습니다"]]]}, {"d": "2026.09.10", "k": "앱＋서버", "v": "서버 v43", "t": "연습 구역", "g": [["새로", ["구역보고 <b>연습 구역</b>을 만들었습니다 — 실제 자료를 건드리지 않고 연습할 수 있습니다"]], ["개선", ["문의 확인은 한 번에 한 건만 펼쳐집니다", "연락처 관리 안내 문구를 넣었습니다"]]]}, {"d": "2026.09.08", "k": "앱＋서버", "v": "서버 v42", "t": "성도님께 공개", "g": [["새로", ["영광 커넥트를 성도님들께 열었습니다"]], ["개선", ["앱 아이콘과 로고를 다시 그려 또렷해졌습니다"]], ["안전", ["공개 전 보안 점검을 하고 발견된 것을 고쳤습니다", "교인 명단·연락처는 앱에 들어 있지 않습니다 — 로그인해야 받아옵니다"]]]}, {"d": "2026.09.07", "k": "앱＋서버", "v": "서버 v41", "t": "신급 명단 · 마감일 연장", "g": [["개선", ["신급 명단을 학습·세례·입교 가로 세 칸으로 바꿨습니다", "신급 교육 신청 마감일을 늘렸습니다"]]]}, {"d": "2026.09.06", "k": "앱＋서버", "v": "서버 v40", "t": "장소 「기타」 · 입력 편의", "g": [["새로", ["장소 사용 신청에 「기타」를 넣어 직접 적을 수 있습니다"]], ["개선", ["새벽 횟수는 숫자를 한 번만 누르면 바로 저장됩니다", "보고가 없어도 대시보드에 이번 주일이 늘 보입니다"]]]}, {"d": "2026.09.05", "k": "서버", "v": "서버 v38·v39", "t": "문의 접수 장애 복구", "g": [["새로", ["성도님이 본인이 올린 문의를 직접 지울 수 있습니다"]], ["수정", ["로그인하지 않고는 문의 접수가 되지 않던 장애를 복구했습니다"]]]}, {"d": "2026.09.03", "k": "앱＋서버", "v": "서버 v37", "t": "유아세례 · 어린이세례", "g": [["새로", ["신급 교육에 <b>유아세례·어린이세례</b>를 더했습니다"]], ["참고", ["아이를 대신해 부모님이 신청하는 과정입니다"]]]}, {"d": "2026.08.31", "k": "앱", "v": "", "t": "홈 화면에 추가 도우미", "g": [["새로", ["휴대폰 <b>홈 화면에 추가</b>하는 방법을 안내해 드립니다", "문의 분류에 「영광 커넥트 앱」을 더했습니다"]]]}, {"d": "2026.08.30", "k": "앱", "v": "", "t": "구역보고 항목 정리", "g": [["새로", ["대시보드에 「새벽예배」 칸을 새로 넣었습니다"]], ["개선", ["구역보고에서 성경읽기·QT 칸을 뺐습니다"]], ["참고", ["이 항목은 2026-09-29 에 원하는 구역만 다시 켤 수 있게 되살렸습니다"]]]}, {"d": "2026.08.27", "k": "앱＋서버", "v": "", "t": "중보기도 · 로그인 필수", "g": [["새로", ["중보기도에 <b>기간</b>과 <b>응답 완료</b> 처리를 넣었습니다"]], ["개선", ["신급 교육에서 구역 고르는 차례를 정리했습니다"]], ["안전", ["로그인한 분만 자료를 볼 수 있게 했습니다"]]]}, {"d": "2026.08.26", "k": "앱＋서버", "v": "", "t": "문의 담당 여럿 지정", "g": [["새로", ["한 분류에 문의 담당을 여러 분 지정할 수 있습니다"]], ["수정", ["신급 교육 신청 연락처 앞자리 0이 사라지던 문제"]]]}, {"d": "2026.08.25", "k": "앱＋서버", "v": "", "t": "장소 반복 신청 · 섬김과약속", "g": [["새로", ["장소 사용 신청에 <b>「매주 같은 요일 반복」</b>을 넣었습니다", "「문화10계명」을 「섬김과약속」으로 바꾸고 <b>섬김 담당 조직도</b>를 넣었습니다", "교역자 계정을 더했습니다"]], ["개선", ["조직도는 휴대폰에서도 한 줄에 두 칸으로 보입니다", "조직도 차례를 주보 순서에 맞췄습니다", "대시보드 「신급 교육 신청」 자리와 「상태별 건수」 차례를 정리했습니다"]]]}, {"d": "2026.08.24", "k": "앱", "v": "", "t": "영광 커넥트 첫 걸음", "g": [["새로", ["문의하기 · 구역보고 · 대시보드로 시작했습니다"]]]}];
+const RELEASES=[{"d": "2026.12.31", "k": "앱＋서버", "v": "서버 v81", "t": "2027년 새 구역 편성", "g": [["새로", ["<b>2027년 구역 편성·직책·조직도</b>가 적용되었습니다 — 새 구역의 첫 보고는 <b>1월 3일 주일</b>입니다"]], ["개선", ["구역 번호가 바뀌어도 성도님의 지난 출석·기도제목은 새 구역으로 이어지고, 지난 구역은 「26년 ○구역」으로 표시됩니다", "교역자 대시보드에서 <b>2027년 편성 · 2026년 편성</b>을 골라 볼 수 있습니다"]], ["안전", ["새 구역장은 같은 번호를 쓰던 지난해 구역의 기록을 볼 수 없습니다. 지난해 보고는 마감되어 교역자만 고칠 수 있습니다"]]]}, {"d": "2026.12.18", "k": "앱＋서버", "v": "서버 v80", "t": "성도 기록이 구역을 옮겨도 이어집니다", "g": [["개선", ["성도님이 구역을 옮기시면 <b>지난 출석·결석 사유·기도제목·특이사항</b>이 새 구역장의 「성도 조회」에 이어집니다 — 「지나온 구역」과 당시 구역이 함께 표시됩니다"]], ["안전", ["옮기신 분의 기록은 지금 구역장과 교역자만 볼 수 있습니다. 이전 구역장에게는 이름과 「이동」만 보이고, 지난 보고서를 고쳐 다시 내도 기록은 지워지지 않습니다"]], ["참고", ["구역보고를 쓰고 내는 방법은 그대로입니다"]]]}, {"d": "2026.12.14", "k": "앱＋서버", "v": "서버 v79", "t": "차량 야간 신청", "g": [["개선", ["밤에 시작해 <b>다음 날 새벽까지</b> 쓰는 차량도 신청할 수 있습니다 — 예: 밤 10시 ~ 다음 날 새벽 1시", "예약 현황에 「다음 날」이 함께 표시되고, 어젯밤부터 이어지는 일정도 보입니다"]], ["수정", ["밤 12시에 끝나는 신청이 저장되지 않던 문제를 고쳤습니다"]]]}, {"d": "2026.11.21", "k": "앱", "v": "", "t": "당겨서 새로 고침 · 자동 새로 고침", "g": [["새로", ["화면 맨 위에서 <b>아래로 당겼다 놓으면</b> 앱을 새로 고칩니다 — 글을 쓰던 중이면 한 번 더 여쭙니다"]], ["개선", ["앱을 <b>10분 넘게</b> 나갔다가 다시 열거나, <b>날짜가 바뀐 뒤 처음 열면</b> 저절로 새 화면으로 바뀝니다 — 글을 쓰던 중에는 기다렸다가 홈으로 가실 때 바뀝니다"]]]}, {"d": "2026.11.20", "k": "앱＋서버", "v": "서버 v75", "t": "2027 교회학교 교사 지원", "g": [["새로", ["신청 기간 동안 홈 맨 위 안내 띠를 누르면 <b>2027 교회학교 교사 지원</b>을 신청할 수 있습니다 — 이름·연락처·희망 부서·경험만 넣으면 됩니다"]], ["수정", ["(11/21) 앱을 열어도 안내 띠가 늦게 보이거나, 껐다 켜야 보이던 문제를 고쳤습니다 — 이제 열자마자 보이고, 앱이 새로 바뀌면 홈 화면에서 저절로 새 화면으로 바뀝니다"]], ["참고", ["신청 내용은 교역자만 볼 수 있고, 담당 교역자가 연락드립니다. 앱이 어려우신 분은 사무실이나 교역자께 말씀하시면 대신 입력해 드립니다"]]]}, {"d": "2026.11.09", "k": "앱", "v": "", "t": "구역보고 월삭예배 체크", "g": [["수정", ["월삭예배 칸이 <b>첫째 토요일 다음 주일</b> 보고에서 열리도록 고쳤습니다 — 1일이 주일인 달은 8일 주일에 체크합니다 (이번 달은 11월 8일)"]]]}, {"d": "2026.11.09", "k": "앱＋서버", "v": "서버 v74", "t": "차량 신청 삭제", "g": [["새로", ["잘못 낸 <b>차량 신청을 직접 삭제</b>할 수 있습니다 — 예약 현황의 「삭제」를 누르고 신청할 때 적은 연락처 뒤 4자리를 넣으면 됩니다"]], ["개선", ["차량 담당자도 승인·반려 옆의 「삭제」로 바로 지울 수 있고, 지운 시간은 바로 다시 신청할 수 있습니다"]], ["안전", ["뒤 4자리를 여러 번 틀리면 잠시 잠깁니다"]]]}, {"d": "2026.11.02", "k": "앱", "v": "", "t": "장소 사용 현황 화면 쉬기", "g": [["참고", ["입구 모니터·태블릿용 <b>장소 사용 현황 화면</b>은 지금 쓰지 않아 잠시 쉽니다 — 필요할 때 다시 켭니다"]]]}, {"d": "2026.10.28", "k": "앱＋서버", "v": "서버 v73", "t": "공개 문의도 비밀번호", "g": [["개선", ["문의를 <b>공개로 올릴 때도 조회용 비밀번호(숫자 4자리)</b>를 넣습니다 — 공개 여부는 「🔓 공개로 올리기」로 따로 고릅니다"]], ["안전", ["공개 문의가 나중에 비공개로 바뀌어도, 쓴 분은 <b>넣은 비밀번호로 계속</b> 열어 볼 수 있습니다"]]]}, {"d": "2026.10.28", "k": "앱＋서버", "v": "서버 v72", "t": "성도 조회 — 전체 구역 연락", "g": [["새로", ["구역장·장로·위원장·부장은 <b>성도 조회</b>에서 <b>전체 구역</b> 성도를 찾아 바로 <b>전화·문자</b>할 수 있습니다 (위원장·부장 메뉴에도 생김)"]], ["개선", ["전화·문자 단추를 누르면 <b>「연결할까요?」</b>를 먼저 물어 잘못 눌러 걸리는 일이 없습니다"]], ["안전", ["다른 구역 성도는 <b>이름·구역·연락처만</b> 보이고, 출석·기도제목·특이사항은 지금처럼 그 구역 구역장과 교역자만 봅니다"]]]}, {"d": "2026.10.25", "k": "앱", "v": "", "t": "문의 첨부 사진 크게 보기", "g": [["수정", ["문의에 <b>첨부된 사진</b>을 누르면 하얀 화면만 나오던 문제를 고쳤습니다 — 이제 앱 안에서 사진이 크게 열리고, 두 손가락으로 확대할 수 있습니다"]]]}, {"d": "2026.10.16", "k": "앱", "v": "", "t": "장소 사용 현황 모니터 화면", "g": [["새로", ["세미나실 입구 모니터·태블릿에 띄우는 <b>장소 사용 현황 화면</b>이 생겼습니다 — 지금 사용 중인지, 오늘 일정, 이번 주 다음 일정이 저절로 바뀌어 보입니다"]], ["개선", ["「지금 사용 중 / 비어 있음」 칸을 크게 키웠고, 화면이 오래 켜져 있어도 상하지 않도록 몇 분마다 위치·배경색이 조금씩 바뀝니다", "장소 사용 신청을 열면 <b>지금 이후 시각</b>부터 고를 수 있고, 지난 날짜·시간은 뜨지 않습니다"]]]}, {"d": "2026.10.12", "k": "앱＋서버", "v": "서버 v69", "t": "중보기도 진행 확인", "g": [["새로", ["중보기도를 신청하면 <b>「내가 올린 기도제목」</b>에서 <b>접수 → 기도 중 → 마침·응답</b> 진행을 볼 수 있습니다", "중보기도팀이 <b>「함께 기도합니다」</b>를 누르면 신청하신 분 화면이 「기도 중」으로 바뀌고, 팀의 <b>한마디</b>도 보입니다"]], ["안전", ["신청한 폰만 가진 확인 열쇠가 있어야 보여 주며, 이름·구역은 폰에 남기지 않습니다"]], ["참고", ["진행 상황은 <b>신청한 그 폰에서만</b> 확인할 수 있습니다"]]]}, {"d": "2026.10.10", "k": "앱", "v": "", "t": "태블릿·PC는 전체 메뉴", "g": [["개선", ["교역자 상단 메뉴 — <b>스마트폰</b>에서는 지금처럼 접혀 있고, <b>태블릿·PC</b>에서는 전체 메뉴가 한 번에 보입니다", "태블릿·PC 메뉴는 <b>대시보드 · 문의 접수 처리</b>가 맨 앞에 옵니다"]]]}, {"d": "2026.10.10", "k": "앱＋서버", "v": "서버 v68", "t": "지난 주보 1년치", "g": [["개선", ["<b>지난 주보</b>를 최근 8주에서 <b>1년치</b>까지 볼 수 있습니다 — 처음엔 8주, 「더 보기」로 펼칩니다", "지난 주보 목록을 날짜만 보이게 정리해, 주보 화면이 더 빨리 열리고 데이터도 덜 씁니다"]]]}, {"d": "2026.10.10", "k": "앱＋서버", "v": "서버 v67", "t": "회신 고치기", "g": [["새로", ["내가 쓴 <b>회신</b>을 <b>「수정」</b>으로 고칠 수 있습니다 — 고친 회신에는 「수정됨」과 고친 시각이 표시됩니다"]], ["개선", ["고치면서 새로 넣은 <b>@이름</b>에게만 알림이 갑니다 (이미 부른 분께 다시 가지 않습니다)"]], ["안전", ["남이 쓴 회신은 고칠 수 없고, 지우기는 쓴 본인과 교역자만 됩니다 — 서버에서도 막습니다"]]]}, {"d": "2026.10.10", "k": "앱＋서버", "v": "서버 v66", "t": "@로 불러서 알리기", "g": [["새로", ["문의 <b>회신</b>·차량 <b>반려 사유</b> 칸에 <b>@</b>를 치면 이름 목록이 뜹니다 — 고른 분께 앱 알림이 남습니다", "불린 분은 앱을 열 때 <b>「나를 부른 글」</b> 팝업이 뜨고, 「보러 가기」로 그 글이 펼쳐진 채 열립니다", "회신을 저장하면 <b>「💬 문자로도 알리기」</b> 단추가 나와, 내 폰 문자앱으로 바로 알릴 수 있습니다"]], ["개선", ["불린 분은 그 문의 한 건을 담당처럼 보고 회신할 수 있습니다"]], ["안전", ["누구를 불렀는지는 서버가 직접 확인하고, 회신을 지우면 그 알림과 열람도 함께 사라집니다"]]]}, {"d": "2026.10.07", "k": "앱", "v": "", "t": "주보가 빨리 열립니다", "g": [["개선", ["<b>주보</b>가 훨씬 빨리 열립니다 — 한 번 본 주보는 기다리지 않고 바로 뜹니다", "주보를 한 면씩 넘길 때 면과 면이 이어져 보여, 경계에 걸친 글씨가 잘리지 않습니다", "확대하면 주보 칸 전체 폭까지 커지고, 주보 칸이 화면 높이에 맞춰집니다", "공개 문의는 파랑 테두리로 눈에 띄게 표시됩니다", "홈 화면 <b>주보</b>·<b>차량사용신청</b> 아이콘을 새로 바꿨습니다"]]]}, {"d": "2026.10.07", "k": "앱", "v": "", "t": "홈 화면에 «주보»", "g": [["새로", ["홈 화면에 <b>주보</b>가 생겼습니다 — 이번 주 주보를 한 면씩 크게, 옆으로 넘겨 보실 수 있습니다", "두 번 누르거나 두 손가락으로 벌리면 최대 8배까지 커지고, 「펼쳐 보기」로 전체 모습도 보실 수 있습니다", "지난 주보는 최근 8주까지 · 새 주보가 올라오면 타일에 <b>N</b> 표시"]], ["참고", ["영광소식(교회 홈페이지 소식)은 홈 화면에서 빠졌습니다"]]]}, {"d": "2026.10.07", "k": "앱＋서버", "v": "서버 v64", "t": "비밀번호 없이 «공개 문의»", "g": [["새로", ["문의하기에서 조회용 비밀번호를 <b>비워 두면 공개 문의</b>로 접수됩니다 — 접수 전에 한 번 더 여쭙니다", "공개 문의는 <b>문의 확인</b>에서 누구나 내용·사진·처리 상태·담당자 회신을 볼 수 있습니다"]], ["안전", ["공개 문의라도 <b>이름·연락처는 공개되지 않습니다</b>. 비밀번호를 넣으면 지금처럼 본인과 담당자만 봅니다", "교역자는 공개 문의를 비공개로 돌릴 수 있습니다"]]]}, {"d": "2026.10.04", "k": "앱＋서버", "v": "서버 v62", "t": "3호차도 아무 날이나 신청", "g": [["개선", ["<b>3호차(7777)</b>를 다른 차와 똑같이 <b>아무 날이나</b> 신청하실 수 있습니다", "차 고르는 칸의 「주일만」·「담임목사님」 표시를 뺐습니다"]], ["수정", ["날이 바뀐 뒤 처음 열면 <b>어제 날짜</b>가 기본으로 잡히던 문제 (장소·차량 둘 다)"]]]}, {"d": "2026.10.03", "k": "앱", "v": "", "t": "신청하신 분께 바로 전화·문자", "g": [["새로", ["<b>문의 확인</b>·<b>문의 접수 처리</b>에서 접수자에게 <b>전화 · 문자</b>를 바로 거실 수 있습니다", "<b>장소 사용 신청</b>의 예약 현황에서도 신청하신 분께 바로 거실 수 있습니다"]], ["수정", ["차량 신청 화면의 전화·문자 단추가 <b>민낯으로 보이던</b> 것을 고쳤습니다"]], ["안전", ["연락처와 이 단추는 <b>담당자와 교역자에게만</b> 보입니다", "쓰시던 기기에서 <b>로그아웃하면</b> 손에 들고 있던 연락처도 함께 지웁니다 — 다음 분께 비치지 않습니다"]], ["참고", ["번호가 아닌 연락처(메일 등)에는 단추 없이 글자만 보여 드립니다"]]]}, {"d": "2026.10.03", "k": "앱", "v": "", "t": "보시던 자리에서 바로 처리", "g": [["새로", ["<b>차량 사용 신청</b> 화면 아래 「예약 현황」에서 차량 담당자가 <b>바로 승인·반려</b>하실 수 있습니다", "신청하신 분께 <b>전화 · 문자</b>도 그 자리에서 바로 거실 수 있습니다", "<b>문의 확인</b> 화면에서 담당자가 <b>바로 확인 · 회신 · 처리 상태 변경</b>을 하실 수 있습니다"]], ["수정", ["차량위원장님께 <b>「차량 신청」 칸이 안 보이던 문제</b> — 이제 보입니다"]], ["참고", ["담당이 아닌 문의는 지금까지와 똑같이 <b>비밀번호 4자리</b>를 넣어야 열립니다", "「차량 신청 관리」·「문의 접수 처리」 메뉴는 <b>그대로</b> 있습니다. 건수가 많을 때는 그쪽이 보기 편합니다"]]]}, {"d": "2026.10.03", "k": "앱", "v": "", "t": "홈 화면에서 차량 사용 신청 바로", "g": [["개선", ["<b>차량 사용 신청</b>을 홈 화면 칸으로 올렸습니다 — 아카이브를 거치지 않으셔도 됩니다", "<b>신급 교육 신청</b>은 아카이브로 옮겼습니다. 신청 기간에만 쓰는 창구라서입니다"]], ["참고", ["신급 교육 신청은 쓰시던 <b>주소·QR 코드로 그대로</b> 들어가실 수 있습니다"]]]}, {"d": "2026.10.02", "k": "앱＋서버", "v": "서버 v60", "t": "차량 사용 신청", "g": [["새로", ["교회 <b>차량 3대</b>를 앱에서 신청하실 수 있습니다 — 1호차 2655 · 2호차 4711 · 3호차 7777", "신청할 때 <b>이름 · 연락처 · 사용일시 · 목적지</b>를 적습니다. 로그인하지 않으셔도 됩니다", "차량 담당자는 신청자에게 <b>전화 · 문자</b>를 바로 걸 수 있고, <b>승인 · 반려</b>를 정합니다"]], ["안전", ["같은 차 · 같은 시간이 <b>겹치면 신청되지 않습니다</b> — 화면에서 한 번, 서버에서 한 번 더 막습니다", "반려하실 때는 <b>사유</b>를 적어야 합니다. 신청하신 분께 그대로 보입니다", "신청자 연락처는 <b>차량 담당자에게만</b> 보입니다"]], ["참고", ["3호차는 담임목사님 전용이라 <b>주일에만</b> 신청하실 수 있습니다"]]]}, {"d": "2026.10.01", "k": "앱", "v": "", "t": "릴리스노트 들어가는 자리를 넓힘", "g": [["개선", ["교회 <b>로고</b>를 눌러도 릴리스노트가 열립니다 — 이름만 눌러야 했던 것을 넓혔습니다"]]]}, {"d": "2026.09.30", "k": "앱", "v": "", "t": "릴리스노트 번호를 하나로", "g": [["개선", ["머리글 알약과 카드가 <b>같은 번호</b>를 씁니다 — V25 · V24 · V23 …", "알약 글씨를 <b>V</b>25 처럼 대문자로 키워 읽기 좋게 했습니다"]], ["참고", ["서버 번호(v59 같은 것)는 카드 맨 끝에 흐리게만 둡니다. 세는 대상이 달라 V번호와 안 맞습니다"]]]}, {"d": "2026.09.30", "k": "서버", "v": "서버 v59", "t": "문의 담당자가 확인·회신할 수 있게", "g": [["새로", ["담당으로 지정되면 <b>확인 표시</b>가 남고, <b>회신</b>과 <b>처리 상태 변경</b>도 할 수 있습니다"]], ["수정", ["담당으로 지정된 위원회·담임목사가 문의를 열어도 <b>영영 「미확인」</b>으로만 남던 문제", "담임목사로 지정된 문의는 내용조차 가려져 보이던 문제"]], ["안전", ["담당 목록 자체는 교역자만 바꿉니다 — 담당자가 스스로 빠질 수 없습니다"]], ["참고", ["예전에 쌓인 「미확인」 표시는 그대로 두었습니다. 이제부터 여시면 ✔ 가 붙습니다"]]]}, {"d": "2026.09.29", "k": "앱＋서버", "v": "서버 v58", "t": "구역보고 큐티·성경 칸", "g": [["새로", ["구역보고에 「성경읽기(장)」·「QT·가정예배(회)」 칸을 되살렸습니다", "구역장이 <b>우리 구역만</b> 켜서 쓸 수 있습니다 — 다른 구역은 그대로입니다", "성경 장수는 숫자판으로 칩니다. 30장 같은 큰 수도 들어갑니다"]], ["개선", ["켠 구역의 보고서에만 「성경 N장 · QT N회」가 함께 나옵니다", "예전에 저장돼 있던 값도 그대로 되살아납니다"]], ["참고", ["대시보드에는 집계되지 않습니다 — 원하는 구역만 쓰는 자율 항목이기 때문입니다"]]]}, {"d": "2026.09.23", "k": "앱", "v": "", "t": "홈 화면 방문자 숫자", "g": [["개선", ["숫자가 「뚝」 하고 바뀌지 않고 부드럽게 올라갑니다", "세는 동안 글자가 좌우로 흔들리지 않습니다"]]]}, {"d": "2026.09.21", "k": "앱＋서버", "v": "서버 v56·v57", "t": "신급 교육 일정 + 대시보드 안정화", "g": [["새로", ["신급 교육 화면에 <b>교육 일정</b>이 나옵니다 (OT·교육·문답식·성례식)", "지난 일정은 흐리게, 진행 중인 일정은 초록으로 보입니다", "신청 마감 뒤에도 교역자는 추가로 넣을 수 있습니다"]], ["개선", ["대시보드에 들어갈 때 메뉴가 바뀌며 화면이 튀던 것을 없앴습니다", "같은 자료를 두 번 불러오던 것을 한 번으로 줄여 3초 빨라졌습니다"]], ["수정", ["마감 다음 날에도 「0일 남음」으로 보이던 문제", "화면에 들어올 때마다 그래프가 처음부터 다시 그려지던 문제"]]]}, {"d": "2026.09.20", "k": "서버", "v": "서버 v54", "t": "구역예배 주간 제한 · 비밀번호 잠금", "g": [["개선", ["구역예배 출석은 <b>매월 첫째·셋째 주일</b>에만 체크됩니다 — 잘못 넣는 일을 막습니다", "비밀번호 잠금을 「5회 틀리면 10분」에서 「10회 틀리면 5분」으로 바꿨습니다"]]]}, {"d": "2026.09.18", "k": "앱＋서버", "v": "서버 v53", "t": "미제출 구역 연락", "g": [["새로", ["대시보드에서 미제출 구역을 누르면 구역장에게 <b>전화·문자</b>를 바로 보낼 수 있습니다", "문자를 누르면 보고 요청 문구가 저절로 들어갑니다"]], ["개선", ["문의 열람이 성공했을 때도 기록에 남깁니다"]]]}, {"d": "2026.09.17", "k": "앱＋서버", "v": "서버 v52", "t": "구역 제출 현황 전체 공개", "g": [["새로", ["다른 구역의 <b>제출 여부</b>도 볼 수 있습니다", "한 구역에 부구역장 계정을 더할 수 있습니다"]], ["참고", ["제출 여부만 보입니다 — 다른 구역의 보고 내용은 보이지 않습니다"]]]}, {"d": "2026.09.16", "k": "앱＋서버", "v": "서버 v51", "t": "신급 교육 신청 단순화", "g": [["개선", ["신청서에서 구역 선택을 없앴습니다 — 이름·연락처·교육 과정만 고르면 됩니다", "미제출 구역도 눌러서 확인할 수 있습니다"]], ["수정", ["신청일이 「ep 14」처럼 이상하게 보이던 문제"]]]}, {"d": "2026.09.15", "k": "앱", "v": "", "t": "결석자 관리 새 화면", "g": [["새로", ["결석자를 <b>사유별·구역별</b>로 한눈에 볼 수 있게 새로 만들었습니다", "결석 사유 그래프를 누르면 누구인지 바로 보입니다"]], ["개선", ["신급 명단의 「고치기」를 연필 그림으로 바꿨습니다", "새벽예배 표기를 「(명)」에서 「(횟수)」로 바로잡았습니다", "보고서 상자는 바깥을 눌러도 닫힙니다", "뜻이 없던 「구역예배 진행률」 그래프를 뺐습니다"]], ["수정", ["그래프를 누르면 화면이 아래로 딸려 내려가던 문제"]]]}, {"d": "2026.09.14", "k": "앱＋서버", "v": "서버 v49·v50", "t": "헬프데스크 · 신급 담당 화면", "g": [["새로", ["영광 커넥트 <b>헬프데스크</b>를 손봤습니다 — 앱 설치·사용 도움을 요청하는 곳입니다", "신급 교육 담당 장로님 화면을 따로 만들었습니다"]], ["개선", ["로그인 실패 안내를 경고창 대신 카드 안 빨간 글로 바꿨습니다", "대시보드 구역 차례를 숫자 순으로 세웠습니다 — 9구역 다음이 10구역입니다"]]]}, {"d": "2026.09.13", "k": "앱＋서버", "v": "서버 v48", "t": "로그인 속도 · 방문자 수", "g": [["개선", ["로그인이 빨라졌습니다 — 서버를 세 번 부르던 것을 두 번으로 줄였습니다", "헬프데스크 칸은 담당하시는 분에게만 보입니다"]], ["수정", ["방문자 수가 깜빡이거나 부풀려지던 문제", "비밀번호 앞자리가 0이면 로그인이 안 되던 문제"]]]}, {"d": "2026.09.12", "k": "앱＋서버", "v": "서버 v45", "t": "아카이브 · 헬프데스크 개설", "g": [["새로", ["<b>아카이브 폴더</b>를 열었습니다 — 지난 자료를 모아 둡니다", "<b>영광 커넥트 헬프데스크</b>를 열었습니다"]], ["개선", ["경조사 담당을 지정할 수 있게 했습니다"]]]}, {"d": "2026.09.11", "k": "서버", "v": "서버 v44", "t": "「문의만」 권한", "g": [["새로", ["문의 접수 처리 하나만 보이는 권한을 만들었습니다"]], ["안전", ["이 권한은 구역보고·명단·신급 자료를 서버에서 아예 내려보내지 않습니다"]]]}, {"d": "2026.09.10", "k": "앱＋서버", "v": "서버 v43", "t": "연습 구역", "g": [["새로", ["구역보고 <b>연습 구역</b>을 만들었습니다 — 실제 자료를 건드리지 않고 연습할 수 있습니다"]], ["개선", ["문의 확인은 한 번에 한 건만 펼쳐집니다", "연락처 관리 안내 문구를 넣었습니다"]]]}, {"d": "2026.09.08", "k": "앱＋서버", "v": "서버 v42", "t": "성도님께 공개", "g": [["새로", ["영광 커넥트를 성도님들께 열었습니다"]], ["개선", ["앱 아이콘과 로고를 다시 그려 또렷해졌습니다"]], ["안전", ["공개 전 보안 점검을 하고 발견된 것을 고쳤습니다", "교인 명단·연락처는 앱에 들어 있지 않습니다 — 로그인해야 받아옵니다"]]]}, {"d": "2026.09.07", "k": "앱＋서버", "v": "서버 v41", "t": "신급 명단 · 마감일 연장", "g": [["개선", ["신급 명단을 학습·세례·입교 가로 세 칸으로 바꿨습니다", "신급 교육 신청 마감일을 늘렸습니다"]]]}, {"d": "2026.09.06", "k": "앱＋서버", "v": "서버 v40", "t": "장소 「기타」 · 입력 편의", "g": [["새로", ["장소 사용 신청에 「기타」를 넣어 직접 적을 수 있습니다"]], ["개선", ["새벽 횟수는 숫자를 한 번만 누르면 바로 저장됩니다", "보고가 없어도 대시보드에 이번 주일이 늘 보입니다"]]]}, {"d": "2026.09.05", "k": "서버", "v": "서버 v38·v39", "t": "문의 접수 장애 복구", "g": [["새로", ["성도님이 본인이 올린 문의를 직접 지울 수 있습니다"]], ["수정", ["로그인하지 않고는 문의 접수가 되지 않던 장애를 복구했습니다"]]]}, {"d": "2026.09.03", "k": "앱＋서버", "v": "서버 v37", "t": "유아세례 · 어린이세례", "g": [["새로", ["신급 교육에 <b>유아세례·어린이세례</b>를 더했습니다"]], ["참고", ["아이를 대신해 부모님이 신청하는 과정입니다"]]]}, {"d": "2026.08.31", "k": "앱", "v": "", "t": "홈 화면에 추가 도우미", "g": [["새로", ["휴대폰 <b>홈 화면에 추가</b>하는 방법을 안내해 드립니다", "문의 분류에 「영광 커넥트 앱」을 더했습니다"]]]}, {"d": "2026.08.30", "k": "앱", "v": "", "t": "구역보고 항목 정리", "g": [["새로", ["대시보드에 「새벽예배」 칸을 새로 넣었습니다"]], ["개선", ["구역보고에서 성경읽기·QT 칸을 뺐습니다"]], ["참고", ["이 항목은 2026-09-29 에 원하는 구역만 다시 켤 수 있게 되살렸습니다"]]]}, {"d": "2026.08.27", "k": "앱＋서버", "v": "", "t": "중보기도 · 로그인 필수", "g": [["새로", ["중보기도에 <b>기간</b>과 <b>응답 완료</b> 처리를 넣었습니다"]], ["개선", ["신급 교육에서 구역 고르는 차례를 정리했습니다"]], ["안전", ["로그인한 분만 자료를 볼 수 있게 했습니다"]]]}, {"d": "2026.08.26", "k": "앱＋서버", "v": "", "t": "문의 담당 여럿 지정", "g": [["새로", ["한 분류에 문의 담당을 여러 분 지정할 수 있습니다"]], ["수정", ["신급 교육 신청 연락처 앞자리 0이 사라지던 문제"]]]}, {"d": "2026.08.25", "k": "앱＋서버", "v": "", "t": "장소 반복 신청 · 섬김과약속", "g": [["새로", ["장소 사용 신청에 <b>「매주 같은 요일 반복」</b>을 넣었습니다", "「문화10계명」을 「섬김과약속」으로 바꾸고 <b>섬김 담당 조직도</b>를 넣었습니다", "교역자 계정을 더했습니다"]], ["개선", ["조직도는 휴대폰에서도 한 줄에 두 칸으로 보입니다", "조직도 차례를 주보 순서에 맞췄습니다", "대시보드 「신급 교육 신청」 자리와 「상태별 건수」 차례를 정리했습니다"]]]}, {"d": "2026.08.24", "k": "앱", "v": "", "t": "영광 커넥트 첫 걸음", "g": [["새로", ["문의하기 · 구역보고 · 대시보드로 시작했습니다"]]]}];
+/* 새 편성 안내(12월 31일자)는 전환하는 밤 11시부터 보인다 — 앱은 미리 올려 두기 때문 */
+if(new Date()<CAT27 && RELEASES.length && RELEASES[0].d==='2026.12.31') RELEASES.shift();
 /*  굵게(<b>)만 살리고 나머지는 글자 그대로 — 파일에 무엇이 적히든 안전하게 */
 function rnText(s){
   return esc(String(s||'')).replace(/&lt;b&gt;/g,'<b>').replace(/&lt;\/b&gt;/g,'</b>');

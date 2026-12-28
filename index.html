@@ -7250,9 +7250,13 @@ function gdLateWord(){ return gdBefore()? '시작 전 추가' : '마감 후 추�
 async function openGrade(){
   gdCourse=''; gdSending=false;
   if(!GRADE) GRADE=loadGradeInfo();
+  /* 폰에 남은 안내가 지난 기수 것이거나 열리기 전 것이면 «마감» 화면이 잠깐 비친다 — 그때는 새로 받을 때까지 기다린다 (2026-12-28) */
+  const old=GRADE;
+  if(old && GBAND && (old.to!==GBAND.to || !!old.open!==gbOpen())) GRADE=null;
   renderGrade();
   const d=await fetchGradeInfo();
-  if(d) renderGrade();
+  if(!GRADE) GRADE=old;             /* 인터넷이 끊기면 가진 것이라도 */
+  if(d||GRADE) renderGrade();
 }
 function gradeHead(){
   const g=GRADE||{};

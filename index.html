@@ -3428,12 +3428,12 @@ function renderOrg(){
     old.style.display=cs?'':'none';
     if(cs){
       const g2=sec.groups||[], cul=document.getElementById('cultureBlock'), b2=document.getElementById('orgBody2');
-      document.getElementById('orgTtl2').textContent=sec.year+' '+T;
+      document.getElementById('orgTtl2').textContent=sec.year+' 섬겨주셨던 분들';
       if(cul) cul.parentNode.insertBefore(old, cul.nextSibling);
-      document.getElementById('orgSub2').textContent='섬겨 주신 분들 · '+g2.length+'개 위원회';
+      document.getElementById('orgSub2').textContent=g2.length+'개 위원회';
       document.getElementById('orgFold2').innerHTML=orgOldOpen?'접기 &#9650;':'펼치기 &#9660;';
       b2.className=orgOldOpen?'bbody':'folded';
-      if(orgOldOpen) b2.innerHTML=orgGridHtml(g2); else b2.textContent='눌러서 펼쳐 보세요';
+      if(orgOldOpen) b2.innerHTML=orgGridHtml(g2,'수고와 헌신에 감사드립니다'); else b2.textContent='눌러서 펼쳐 보세요';
     }
   }
   if(!orgOpen){ body.className='folded'; body.textContent='눌러서 펼쳐 보세요'; return; }
@@ -3441,7 +3441,7 @@ function renderOrg(){
   if(!gs.length){ body.innerHTML='<div class="bempty">아직 등록된 조직도가 없습니다.</div>'; return; }
   body.innerHTML=orgGridHtml(gs);
 }
-function orgGridHtml(gs){
+function orgGridHtml(gs,foot){
   return '<div class="orggrid">'+gs.map(function(g){
       return '<div class="ocard"><div class="ohead" style="background:linear-gradient(135deg,'
         +esc(g.c1||'#8fa3bb')+','+esc(g.c2||'#63788f')+')">'
@@ -3455,7 +3455,7 @@ function orgGridHtml(gs){
                  +'<span class="on">'+(nm.length>1? nm.map(function(x){ return '<span>'+esc(x)+'</span>'; }).join('') : esc(m.name||''))+'</span></div>'; }).join('')
         +'</div>';
     }).join('')+'</div>'
-    +'<div class="ofoot">섬겨 주시는 모든 분들께 감사드립니다</div>';
+    +'<div class="ofoot">'+(foot||'섬겨 주시는 모든 분들께 감사드립니다')+'</div>';
 }
 async function openCulture(){
   orgOldOpen=false;
